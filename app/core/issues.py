@@ -51,7 +51,7 @@ DEFAULT_SEVERITY: dict[Kind, Severity] = {
     Kind.DEDUPED: Severity.NOTE,
 }
 
-LEGACY_COLUMNS = ["row", "field", "issue", "value", "stage", "severity"]
+LEGACY_COLUMNS = ["row", "field", "issue", "value", "stage", "severity", "target"]
 FULL_COLUMNS = ["stage", "target", "severity", "kind", "row", "field", "before", "after", "message"]
 
 
@@ -98,7 +98,7 @@ class Issue:
         }
 
     def legacy(self) -> dict:
-        """Project onto the ERRORS sheet: four stable columns, then two appended."""
+        """Project onto the ERRORS sheet: four stable columns, then the context."""
         return {
             "row": "" if self.row is None else self.row,
             "field": self.field,
@@ -106,6 +106,7 @@ class Issue:
             "value": self.value,
             "stage": self.stage,
             "severity": self.severity.value,
+            "target": self.target,
         }
 
 

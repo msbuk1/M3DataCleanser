@@ -12,6 +12,7 @@ from app.core.io import load_table
 from app.core.issues import Issues, Kind
 from app.core.validate import prepare, check
 from app.core.targets import TARGETS
+from app.core.migration import MigrationSet
 from app.core.profile import profile_df
 from app.core.mapping import suggest_mapping, apply_mapping, save_mapping, load_mapping
 from app.core.transforms import REGISTRY, apply_recipe
@@ -76,6 +77,8 @@ class MainWindow(QMainWindow):
         self.issues: Issues | None = None
         self.mapping: dict = {}
         self.recipe: list[dict] = []
+        self.migration = MigrationSet()
+        self._member_names: list[str] = []
 
         root = QWidget()
         self.setCentralWidget(root)

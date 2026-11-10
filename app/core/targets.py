@@ -31,7 +31,7 @@ class Target:
     required: tuple[str, ...] = ()
     defaults: dict = field(default_factory=dict)
     code_columns: tuple[tuple[str, tuple[str, ...]], ...] = ()
-    cross_checks: tuple[str, ...] = ()
+    cross_checks: tuple[dict, ...] = ()
 
     @classmethod
     def from_template(cls, name: str, data: dict, codes: dict) -> "Target":

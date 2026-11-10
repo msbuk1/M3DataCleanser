@@ -17,7 +17,17 @@
   ],
   "field_count": 144,
   "cross_checks": [
-    "parent_exists:MMS200_Fac.FACI+ITNO"
+    {
+      "parent": "MMS200_Fac.json",
+      "parent_keys": [
+        "FACI",
+        "ITNO"
+      ],
+      "child_keys": [
+        "FACI",
+        "ITNO"
+      ]
+    }
   ],
   "fields": [
     {

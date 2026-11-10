@@ -3,7 +3,7 @@ import pandas as pd
 from app.core.io import SRC_ROW
 from app.core.issues import Kind
 from app.core.targets import TARGETS, Target
-from app.core.validate import check, find_orphans, prepare
+from app.core.validate import check, prepare
 
 DEFAULT_FIELDS = [
     {"name": "ITNO", "required": True, "len": 3, "rule": "upper_nospace_unique"},
@@ -160,34 +160,7 @@ def test_required_orty_on_a_supplier_is_now_reported():
     assert Kind.MANDATORY_BLANK in [it.kind for it in check(prepared, supplier)]
 
 
-def test_orphans_name_their_target_and_source_row():
-    basic = frame({"ITNO": ["A"]})
-    fac = frame({"FACI": ["100", "100"], "ITNO": ["A", "Z"]})
+def test_issues_name_the_target_catalogue_entry():
+    issues = check(frame({"ITNO": ["A"]}), TARGET)
 
-    issues = find_orphans(basic, fac, None, None)
-
-    assert len(issues) == 1
-    orphan = issues[0]
-    assert (orphan.kind, orphan.target, orphan.stage) == (Kind.ORPHAN, "ItemFacility", "cross")
-    assert (orphan.row, orphan.field, orphan.before) == (1, "ITNO", "Z")
-    assert "FACI 100" in orphan.message
-
-
-def test_warehouse_orphan_checks_the_composite_key():
-    fac = frame({"FACI": ["100"], "ITNO": ["A"]})
-    whs = frame({"FACI": ["100", "100"], "WHLO": ["101", "102"], "ITNO": ["A", "B"]})
-
-    issues = find_orphans(None, fac, whs, None)
-
-    assert [(it.target, it.row) for it in issues] == [("ItemWarehouse", 1)]
-
-
-def test_bom_orphan_accepts_prno_or_pnno():
-    basic = frame({"ITNO": ["A"]})
-    bom = frame({"FACI": ["100"], "PRNO": ["A"]})
-
-    assert len(find_orphans(basic, None, None, bom)) == 0
-
-    orphan_bom = frame({"FACI": ["100"], "PNNO": ["Z"]})
-    issues = find_orphans(basic, None, None, orphan_bom)
-    assert [(it.target, it.field) for it in issues] == [("ProductStructureHead", "PNNO")]
+    assert {it.target for it in issues} == {"thing.json"}

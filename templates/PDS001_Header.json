@@ -15,7 +15,15 @@
   ],
   "field_count": 69,
   "cross_checks": [
-    "parent_exists:MMS200_Basic.ITNO=PRNO"
+    {
+      "parent": "MMS200_Basic.json",
+      "parent_keys": [
+        "ITNO"
+      ],
+      "child_keys": [
+        "PRNO"
+      ]
+    }
   ],
   "note": "Need AddMatl doc for component lines (MTNO, MFSEQ, QTY)",
   "fields": [
