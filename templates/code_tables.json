@@ -6,6 +6,49 @@
   "UNMS": ["PCS", "KG", "M", "L", "BOX"],
   "CSCD": ["SE", "GB", "DE", "US", "NL"],
   "CUCD": ["SEK", "GBP", "EUR", "USD"],
+  "aliases": {
+    "country": {
+      "US": ["USA", "U.S.", "UNITED STATES", "UNITEDSTATES"],
+      "GB": ["UK", "GREAT BRITAIN", "GREATBRITAIN", "ENGLAND", "UNITED KINGDOM", "UNITEDKINGDOM"],
+      "DE": ["GERMANY", "DEUTSCHLAND", "DEU"],
+      "SE": ["SWEDEN", "SVERIGE"],
+      "FR": ["FRANCE", "FRA"],
+      "NL": ["NETHERLANDS", "HOLLAND"],
+      "CA": ["CANADA", "CAN"],
+      "AU": ["AUSTRALIA", "AUS"]
+    },
+    "currency": {
+      "USD": ["$", "US$", "US DOLLAR", "USDOLLAR"],
+      "EUR": ["EURO", "€"],
+      "GBP": ["£", "GB POUNDS", "GBPOUNDS"],
+      "SEK": ["KR"]
+    },
+    "uom": {
+      "PCS": ["EA", "EACH", "PCS.", "ST", "STK"],
+      "KG": ["KILO", "KILOS"],
+      "M": ["METER", "METRE"],
+      "L": ["LITRE", "LITER"],
+      "BOX": []
+    },
+    "status": {
+      "A": ["ACTIVE"],
+      "I": ["INACTIVE"],
+      "P": ["PENDING"],
+      "S": ["SUSPENDED"]
+    },
+    "payment": {
+      "NET30": ["NET 30", "N30", "30DAYS", "30 DAYS"],
+      "NET60": ["NET 60", "N60"],
+      "NET90": ["NET 90", "N90"],
+      "NET15": ["NET 15"]
+    },
+    "account": {
+      "CORP": ["CORP.", "CORPORATE", "COMMERCIAL"],
+      "SMB": [],
+      "RETAIL": [],
+      "ENTERPRISE": []
+    }
+  },
   "defaults_MMS200_Basic": {
     "STAT": "20",
     "RESP": "MIG",

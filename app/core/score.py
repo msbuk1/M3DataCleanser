@@ -3,43 +3,19 @@
 Counts missing/placeholder cells, inconsistent spellings, and the error-severity
 issues produced by ``check``. Notes (values that were changed) never lower the
 score; column-level errors are reported separately and do not consume cell budget.
-"""
-import re
 
+Spellings are grouped by meaning through the shared code vocabulary, so the
+score, the clean-up step and validation agree on what "USA" is.
+"""
 import pandas as pd
 
+from app.core.codes import default_codes
 from app.core.issues import Issues, Kind, Severity
 from app.core.vocab import PLACEHOLDERS, normalized
 
-COUNTRY_GROUPS = {
-    "US": {"US", "USA"},
-    "GB": {"GB", "GBR", "UK", "UNITEDKINGDOM", "ENGLAND", "GREATBRITAIN"},
-    "CA": {"CA", "CAN", "CANADA"},
-    "DE": {"DE", "DEU", "GERMANY", "DEUTSCHLAND"},
-    "FR": {"FR", "FRA", "FRANCE"},
-    "AU": {"AU", "AUS", "AUSTRALIA"},
-}
-STATUS_GROUPS = {
-    "A": {"A", "ACTIVE"},
-    "I": {"I", "INACTIVE"},
-    "P": {"P", "PENDING"},
-    "S": {"S", "SUSPENDED"},
-}
-PAYMENT_GROUPS = {
-    "NET30": {"NET30", "NET 30", "N30", "30DAYS", "30 DAYS"},
-    "NET60": {"NET60", "NET 60", "N60"},
-    "NET90": {"NET90", "NET 90", "N90"},
-    "NET15": {"NET15", "NET 15"},
-}
-ACCOUNT_GROUPS = {
-    "CORP": {"CORP", "CORP.", "CORPORATE", "COMMERCIAL"},
-    "SMB": {"SMB"},
-    "RETAIL": {"RETAIL"},
-    "ENTERPRISE": {"ENTERPRISE"},
-}
 
-
-def cleanliness_score(df: pd.DataFrame, issues: Issues | None = None, label: str = "") -> dict:
+def cleanliness_score(df: pd.DataFrame, issues: Issues | None = None, label: str = "", codes=None) -> dict:
+    codes = codes or default_codes()
     n_rows = len(df)
     total = max(n_rows * len(df.columns), 1)
     missing_cells: set[tuple] = set()
@@ -62,27 +38,20 @@ def cleanliness_score(df: pd.DataFrame, issues: Issues | None = None, label: str
             if group.nunique() > 1:
                 inc_cells.update((i, c) for i in group.index)
 
-    # 3. alias-group inconsistency (USA vs US, P vs PENDING, NET60 vs NET 60)
-    alias_cols = {
-        "COUNTRY_CODE": COUNTRY_GROUPS, "COUNTRY": COUNTRY_GROUPS, "CSCD": COUNTRY_GROUPS,
-        "STATUS_CODE": STATUS_GROUPS, "STATUS": STATUS_GROUPS, "STAT": STATUS_GROUPS,
-        "PAYMENT_TERMS": PAYMENT_GROUPS, "TEPY": PAYMENT_GROUPS,
-        "ACCOUNT_TYPE": ACCOUNT_GROUPS,
-    }
-    for col, groups in alias_cols.items():
-        if col not in df.columns:
+    # 3. same meaning, different spelling (USA vs US, P vs PENDING, NET60 vs NET 60)
+    for c in df.columns:
+        domain = codes.domain_for(c)
+        if not domain:
             continue
-        s = normalized(df[col])
+        s = normalized(df[c])
         s = s[~s.isin(PLACEHOLDERS)]
-        canon = {}
-        for key, variants in groups.items():
-            for v in variants:
-                canon[v] = key
-        mapped = s.map(lambda v: canon.get(re.sub(r"[^A-Z0-9]", "", v), v))
+        if len(s) == 0:
+            continue
+        mapped = s.map(lambda v: codes.canonical(domain, v))
         tmp = pd.DataFrame({"raw": s, "canon": mapped})
         for _, group in tmp.groupby("canon"):
             if group["raw"].nunique() > 1:
-                inc_cells.update((i, col) for i in group.index)
+                inc_cells.update((i, c) for i in group.index)
 
     # 4. validity: whatever check() flagged, counted once per cell
     error_issues = [it for it in (issues or []) if it.severity is Severity.ERROR]

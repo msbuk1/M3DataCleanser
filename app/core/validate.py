@@ -88,14 +88,25 @@ def check(df: pd.DataFrame, target: Target) -> Issues:
     for column_name, allowed in target.code_columns:
         if column_name not in df.columns:
             continue
+        allowed_set = set(allowed)
         for i in df.index[~df[column_name].isin(list(allowed) + [""])]:
+            value = str(df.at[i, column_name])
+            message = f"not in {column_name}"
+            domain = target.codes.domain_for(column_name)
+            if domain:
+                meaning = target.codes.canonical(domain, value).strip()
+                if meaning and meaning != value.strip():
+                    if meaning in allowed_set:
+                        message += f" ({value.strip()} means {meaning})"
+                    else:
+                        message += f" ({value.strip()} means {meaning}; {meaning} not in code_tables)"
             issues.add(
                 Kind.BAD_CODE,
                 field=column_name,
                 row=i,
                 target=marker,
-                before=str(df.at[i, column_name]),
-                message=f"not in {column_name}",
+                before=value,
+                message=message,
             )
 
     if "EMAIL" in df.columns:

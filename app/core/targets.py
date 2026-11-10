@@ -13,6 +13,8 @@ import json
 import pathlib
 from dataclasses import dataclass, field
 
+from app.core.codes import Codes
+
 TPL_DIR = pathlib.Path(__file__).resolve().parents[2] / "templates"
 CODES_FILE = "code_tables.json"
 
@@ -32,14 +34,15 @@ class Target:
     defaults: dict = field(default_factory=dict)
     code_columns: tuple[tuple[str, tuple[str, ...]], ...] = ()
     cross_checks: tuple[dict, ...] = ()
+    codes: Codes = field(default_factory=Codes)
 
     @classmethod
-    def from_template(cls, name: str, data: dict, codes: dict) -> "Target":
+    def from_template(cls, name: str, data: dict, tables: dict, codes: Codes | None = None) -> "Target":
         fields = {str(spec["name"]).upper(): spec for spec in data.get("fields", [])}
-        defaults = codes.get(data.get("defaults_key") or "", {}) or {}
+        defaults = tables.get(data.get("defaults_key") or "", {}) or {}
         code_columns = []
         for table in data.get("code_tables", []):
-            allowed = codes.get(table)
+            allowed = tables.get(table)
             if isinstance(allowed, list):  # scalar keys like CONO are configuration, not lists
                 code_columns.append((str(table).upper(), tuple(allowed)))
         return cls(
@@ -54,6 +57,7 @@ class Target:
             defaults=dict(defaults),
             code_columns=tuple(code_columns),
             cross_checks=tuple(data.get("cross_checks", [])),
+            codes=codes or Codes.from_tables(tables),
         )
 
 
@@ -63,13 +67,21 @@ class Targets:
     def __init__(self, directory: pathlib.Path | str = TPL_DIR):
         self._directory = pathlib.Path(directory)
         self._targets: dict[str, Target] | None = None
+        self._codes: Codes | None = None
 
     def reload(self) -> None:
         self._targets = None
+        self._codes = None
+
+    @property
+    def codes(self) -> Codes:
+        self._ensure()
+        return self._codes
 
     def _ensure(self) -> dict[str, Target]:
         if self._targets is None:
-            codes = self._read(self._directory / CODES_FILE)
+            tables = self._read(self._directory / CODES_FILE)
+            codes = Codes.from_tables(tables)
             targets: dict[str, Target] = {}
             for path in sorted(self._directory.glob("*.json")):
                 if path.name == CODES_FILE:
@@ -77,8 +89,9 @@ class Targets:
                 data = self._read(path)
                 if "fields" not in data:
                     continue
-                targets[path.name] = Target.from_template(path.name, data, codes)
+                targets[path.name] = Target.from_template(path.name, data, tables, codes=codes)
             self._targets = targets
+            self._codes = codes
         return self._targets
 
     @staticmethod

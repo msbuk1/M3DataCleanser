@@ -35,3 +35,10 @@ starts carrying decisions.
   cross-check whose parent is present; a missing parent is a `skipped` warn.
   `export(directory)` writes one `M3_READY_<target>.csv` per member and a
   combined `ERRORS_MIGRATION.xlsx`.
+- **Codes** — `app/core/codes.py`: the synonym vocabulary (canonical value ->
+  known spellings) and the column -> domain map. Loaded from
+  `templates/code_tables.json` (`aliases`) through the target catalogue.
+  `canonical()` says what a value means; it deliberately does not consult the
+  tenant's allowed values, which stay per target in `Target.code_columns`.
+- **Domain** — a vocabulary a column belongs to: country, currency, uom, status,
+  payment, account. `Codes.domain_for(column)` is the only column -> domain map.

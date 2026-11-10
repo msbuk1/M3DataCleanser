@@ -7,27 +7,8 @@ import re
 
 import pandas as pd
 
+from app.core.codes import default_codes
 from app.core.issues import Issues, Kind
-
-COUNTRY_ALIASES = {
-    "USA": "US", "U.S.": "US", "UNITEDSTATES": "US", "US": "US",
-    "UK": "GB", "GREATBRITAIN": "GB", "GB": "GB", "ENGLAND": "GB",
-    "DEUTSCHLAND": "DE", "GERMANY": "DE", "DE": "DE",
-    "SVERIGE": "SE", "SWEDEN": "SE", "SE": "SE",
-    "FRANCE": "FR", "FR": "FR", "NETHERLANDS": "NL", "HOLLAND": "NL", "NL": "NL",
-}
-CURRENCY_ALIASES = {
-    "$": "USD", "US$": "USD", "USDOLLAR": "USD", "USD": "USD",
-    "EUR": "EUR", "EURO": "EUR", "€": "EUR",
-    "GBP": "GBP", "£": "GBP", "GBPOUNDS": "GBP",
-    "SEK": "SEK", "KR": "SEK",
-}
-UOM_ALIASES = {
-    "EA": "PCS", "EACH": "PCS", "PCS.": "PCS", "PCS": "PCS",
-    "ST": "PCS", "STK": "PCS", "KILO": "KG", "KILOS": "KG", "KG": "KG",
-    "M": "M", "METER": "M", "L": "L", "LITRE": "L", "LITER": "L",
-    "BOX": "BOX",
-}
 
 
 def _changed(col: str, before: pd.Series, after: pd.Series, op: str) -> Issues:
@@ -149,16 +130,10 @@ def op_normalize_date(df, col, dayfirst=False):
     return df, _changed(col, before, df[col].astype(str), "normalize_date")
 
 
-def op_map_codes(df, col, domain="country"):
-    alias = {"country": COUNTRY_ALIASES, "currency": CURRENCY_ALIASES, "uom": UOM_ALIASES}[domain]
-
-    def convert(v):
-        original = str(v)
-        key = re.sub(r"[^A-Z]", "", original.upper())
-        return alias.get(key, alias.get(original.upper(), original))
-
+def op_map_codes(df, col, domain="country", codes=None):
+    codes = codes or default_codes()
     before = df[col].astype(str)
-    df[col] = [convert(v) for v in before]
+    df[col] = [codes.canonical(domain, value) for value in before]
     return df, _changed(col, before, df[col].astype(str), "map_codes")
 
 
@@ -199,7 +174,7 @@ REGISTRY = {
 TABLE_OPS = {"drop_duplicates"}
 
 
-def apply_recipe(df: pd.DataFrame, steps: list[dict]) -> tuple[pd.DataFrame, Issues]:
+def apply_recipe(df: pd.DataFrame, steps: list[dict], codes=None) -> tuple[pd.DataFrame, Issues]:
     issues = Issues()
     out = df.copy()
     for step in steps:
@@ -212,6 +187,8 @@ def apply_recipe(df: pd.DataFrame, steps: list[dict]) -> tuple[pd.DataFrame, Iss
                        message=f"unknown op '{op}'")
             continue
         col, params = step.get("column"), dict(step.get("params", {}))
+        if op == "map_codes":
+            params.setdefault("codes", codes or default_codes())
         if op in TABLE_OPS:
             try:
                 out, found = fn(out, subset=params.get("subset"), keep=params.get("keep", "first"))

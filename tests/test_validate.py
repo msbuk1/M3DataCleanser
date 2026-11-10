@@ -11,6 +11,11 @@ DEFAULT_FIELDS = [
     {"name": "CSCD", "required": False, "len": 3},
 ]
 
+DEFAULT_CODES = {
+    "CSCD": ["US", "SE"],
+    "aliases": {"country": {"US": ["USA"], "FR": ["FRANCE"]}},
+}
+
 
 def make_target(fields=None, *, entity="Thing", codes=None, code_tables=("CSCD",), defaults_key=None):
     return Target.from_template(
@@ -22,7 +27,7 @@ def make_target(fields=None, *, entity="Thing", codes=None, code_tables=("CSCD",
             "code_tables": list(code_tables),
             "defaults_key": defaults_key,
         },
-        {"CSCD": ["US", "SE"]} if codes is None else codes,
+        DEFAULT_CODES if codes is None else codes,
     )
 
 
@@ -73,6 +78,21 @@ def test_bad_code_reports_the_tenant_table():
 
     bad = only(issues, Kind.BAD_CODE)[0]
     assert (bad.field, bad.before, bad.message) == ("CSCD", "FR", "not in CSCD")
+
+
+def test_bad_code_names_the_meaning_when_the_tenant_allows_it():
+    issues = check(frame({"ITNO": ["A"], "DESC": ["ok"], "CSCD": ["USA"]}), TARGET)
+
+    bad = only(issues, Kind.BAD_CODE)[0]
+    assert bad.message == "not in CSCD (USA means US)"
+    assert bad.before == "USA"
+
+
+def test_bad_code_says_when_the_meaning_is_not_allowed_either():
+    issues = check(frame({"ITNO": ["A"], "DESC": ["ok"], "CSCD": ["FRANCE"]}), TARGET)
+
+    bad = only(issues, Kind.BAD_CODE)[0]
+    assert bad.message == "not in CSCD (FRANCE means FR; FR not in code_tables)"
 
 
 def test_empty_code_cell_is_allowed():

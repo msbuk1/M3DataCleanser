@@ -276,7 +276,7 @@ class MainWindow(QMainWindow):
         )
 
     def _score_for(self, df, issues: Issues | None = None, label=""):
-        sc = cleanliness_score(df, issues, label)
+        sc = cleanliness_score(df, issues, label, codes=self._target().codes)
         self._set_score(sc, label)
         d = sc.get("details", {})
         self.status.setText(
@@ -529,7 +529,7 @@ class MainWindow(QMainWindow):
             return
         self.b_apply.setEnabled(False)
         try:
-            out, iss = apply_recipe(self.raw, self.recipe)
+            out, iss = apply_recipe(self.raw, self.recipe, codes=self._target().codes)
         except Exception as e:
             QMessageBox.warning(self, "Apply failed", str(e)[:1000])
             self.b_apply.setEnabled(True)

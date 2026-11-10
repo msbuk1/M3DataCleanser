@@ -1,13 +1,15 @@
 """Legacy cleanliness profiling — runs before any M3 mapping."""
 import pandas as pd
 
+from app.core.vocab import PLACEHOLDERS, normalized
+
 
 def profile_df(df: pd.DataFrame) -> pd.DataFrame:
     rows = []
     n = len(df)
     for col in df.columns:
         s = df[col].astype(str)
-        missing = int((df[col] == "").sum())
+        missing = int(normalized(df[col]).isin(PLACEHOLDERS).sum())
         uniq = int(df[col].nunique(dropna=False))
         sample = " | ".join(df[col][df[col] != ""].head(3).tolist())
         # whitespace issues

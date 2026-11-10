@@ -13,6 +13,8 @@ migration** (per-target checks + parent/child orphans) and **Export migration**.
 
 Templates in `templates/` use exact MI field names/lengths. Edit `code_tables.json` per tenant (FACI/WHLO/UNMS/CSCD/CUCD + Whs defaults). Each template declares its own `order`, `defaults_key` and `code_tables`, so defaults are scoped per target: only MMS200 Basic and Whs declare one. CRS/PDS targets get no defaults — a supplier ORTY must come from the source.
 
+Code synonyms live in the same file under `aliases` (canonical value -> known spellings). Clean-up translates a value to what it means, validation still requires the tenant value, and its message names the meaning (`USA means US`; `FRANCE means FR; FR not in code_tables`).
+
 - Customer: autonumber CUNO, legacy no -> YREF (+ ALCU first 10)
 - Load order: MMS200 Basic -> Fac -> Whs, then CRS610/620, then PDS001 (the
   `order` field in each template)

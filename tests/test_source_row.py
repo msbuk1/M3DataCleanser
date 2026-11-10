@@ -1,5 +1,6 @@
 import pandas as pd
 
+from app.core.codes import Codes
 from app.core.io import SRC_ROW
 from app.core.issues import Kind
 from app.core.transforms import (
@@ -54,12 +55,25 @@ def test_trim_reports_a_note_with_both_values():
     assert (note.before, note.after) == (" a ", "a")
 
 
-def test_map_codes_emits_the_value_validation_will_reject():
-    """Documents the FR gap that the code-vocabulary work has to close."""
-    out, issues = op_map_codes(frame(["FRANCE"]), "ITNO", domain="country")
+def test_map_codes_translates_meaning_with_the_given_vocabulary():
+    codes = Codes.from_tables({"aliases": {"country": {"FR": ["FRANCE"]}}})
 
-    assert out["ITNO"].tolist() == ["FR"]
-    assert issues[0].after == "FR"
+    out, issues = op_map_codes(frame(["FRANCE", "Atlantis"]), "ITNO", domain="country", codes=codes)
+
+    assert out["ITNO"].tolist() == ["FR", "Atlantis"]  # unknown values stay untouched
+    assert [(it.before, it.after) for it in issues] == [("FRANCE", "FR")]
+
+
+def test_apply_recipe_injects_the_vocabulary_for_map_codes():
+    codes = Codes.from_tables({"aliases": {"country": {"SE": ["SWEDEN"]}}})
+
+    out, _ = apply_recipe(
+        frame(["SWEDEN"]),
+        [{"op": "map_codes", "column": "ITNO", "params": {"domain": "country"}}],
+        codes=codes,
+    )
+
+    assert out["ITNO"].tolist() == ["SE"]
 
 
 def test_dedupe_reports_row_counts_as_a_note():

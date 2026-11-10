@@ -96,3 +96,20 @@ def test_crs620_orty_is_required_and_now_unfilled():
 def test_code_columns_come_from_the_template_declaration():
     assert [c for c, _ in TARGETS.get("CRS620.json").code_columns] == ["CSCD", "CUCD"]
     assert [c for c, _ in TARGETS.get("MMS200_Whs.json").code_columns] == ["FACI", "WHLO"]
+
+
+def test_codes_are_shared_across_targets(tmp_path):
+    targets = catalogue(tmp_path)
+
+    assert targets.get("first.json").codes is targets.codes
+
+
+def test_real_vocabulary_is_the_union_of_the_former_tables():
+    codes = TARGETS.codes
+
+    assert codes.canonical("country", "CANADA") == "CA"  # score knew this, transforms did not
+    assert codes.canonical("country", "SVERIGE") == "SE"  # transforms knew this, score did not
+    assert codes.canonical("uom", "EA") == "PCS"
+    assert codes.canonical("status", "ACTIVE") == "A"
+    assert codes.canonical("payment", "NET 30") == "NET30"
+    assert codes.canonical("account", "CORPORATE") == "CORP"

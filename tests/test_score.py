@@ -1,5 +1,6 @@
 import pandas as pd
 
+from app.core.codes import Codes
 from app.core.io import SRC_ROW
 from app.core.issues import Issues, Kind
 from app.core.score import cleanliness_score
@@ -69,3 +70,21 @@ def test_invalid_email_is_reported_separately():
 
     assert details["invalid_email"] == 1
     assert details["mi_errors"] == 1
+
+
+def test_alias_spellings_of_the_same_country_are_inconsistent():
+    df = pd.DataFrame({"COUNTRY": ["USA", "US"]}, index=pd.Index([0, 1], name=SRC_ROW))
+    codes = Codes.from_tables({"aliases": {"country": {"US": ["USA"]}}})
+
+    score = cleanliness_score(df, codes=codes)
+
+    assert score["details"]["inconsistent"] == 2
+
+
+def test_without_the_vocabulary_two_spellings_are_not_grouped():
+    df = pd.DataFrame({"COUNTRY": ["USA", "US"]}, index=pd.Index([0, 1], name=SRC_ROW))
+
+    score = cleanliness_score(df, codes=Codes.from_tables({}))
+
+    assert score["details"]["inconsistent"] == 0
+
