@@ -6,8 +6,17 @@
     "CONO",
     "CUNO"
   ],
+  "order": 4,
   "source_doc": "CRS610MI \u2014 API Reference.md",
+  "code_tables": [
+    "CSCD"
+  ],
   "field_count": 42,
+  "autonumber": true,
+  "legacy_map": {
+    "legacy_CUNO": "YREF",
+    "ALCU": "YREF[:10]"
+  },
   "fields": [
     {
       "name": "CUTM",
@@ -303,10 +312,5 @@
       "type": "string",
       "required": false
     }
-  ],
-  "autonumber": true,
-  "legacy_map": {
-    "legacy_CUNO": "YREF",
-    "ALCU": "YREF[:10]"
-  }
+  ]
 }

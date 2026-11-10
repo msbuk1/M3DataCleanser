@@ -6,7 +6,12 @@
     "CONO",
     "ITNO"
   ],
+  "order": 1,
   "source_doc": "MMS200MI \u2014 API Reference.md",
+  "defaults_key": "defaults_MMS200_Basic",
+  "code_tables": [
+    "UNMS"
+  ],
   "field_count": 106,
   "fields": [
     {

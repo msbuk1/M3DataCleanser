@@ -7,8 +7,17 @@
     "FACI",
     "PRNO"
   ],
+  "order": 6,
   "source_doc": "PDS001MI \u2014 API Reference.md",
+  "code_tables": [
+    "FACI",
+    "UNMS"
+  ],
   "field_count": 69,
+  "cross_checks": [
+    "parent_exists:MMS200_Basic.ITNO=PRNO"
+  ],
+  "note": "Need AddMatl doc for component lines (MTNO, MFSEQ, QTY)",
   "fields": [
     {
       "name": "FACI",
@@ -493,9 +502,5 @@
       "type": "string",
       "required": false
     }
-  ],
-  "cross_checks": [
-    "parent_exists:MMS200_Basic.ITNO=PRNO"
-  ],
-  "note": "Need AddMatl doc for component lines (MTNO, MFSEQ, QTY)"
+  ]
 }

@@ -8,8 +8,17 @@
     "WHLO",
     "ITNO"
   ],
+  "order": 3,
   "source_doc": "MMS200MI \u2014 Item Warehouse.md",
+  "defaults_key": "defaults_MMS200_Whs",
+  "code_tables": [
+    "FACI",
+    "WHLO"
+  ],
   "field_count": 144,
+  "cross_checks": [
+    "parent_exists:MMS200_Fac.FACI+ITNO"
+  ],
   "fields": [
     {
       "name": "WHLO",
@@ -1019,8 +1028,5 @@
       "type": "number",
       "required": false
     }
-  ],
-  "cross_checks": [
-    "parent_exists:MMS200_Fac.FACI+ITNO"
   ]
 }

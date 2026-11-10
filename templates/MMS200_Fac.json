@@ -7,8 +7,15 @@
     "FACI",
     "ITNO"
   ],
+  "order": 2,
   "source_doc": "MMS200MI \u2014 Item Facility.md",
+  "code_tables": [
+    "FACI"
+  ],
   "field_count": 66,
+  "cross_checks": [
+    "parent_exists:MMS200_Basic.ITNO"
+  ],
   "fields": [
     {
       "name": "FACI",
@@ -472,8 +479,5 @@
       "type": "string",
       "required": false
     }
-  ],
-  "cross_checks": [
-    "parent_exists:MMS200_Basic.ITNO"
   ]
 }

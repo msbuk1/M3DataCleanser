@@ -6,7 +6,12 @@
     "CONO",
     "SUNO"
   ],
+  "order": 5,
   "source_doc": "CRS620MI \u2014 API Reference.md",
+  "code_tables": [
+    "CSCD",
+    "CUCD"
+  ],
   "field_count": 103,
   "fields": [
     {
