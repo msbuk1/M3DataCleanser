@@ -36,4 +36,5 @@ sheet is its legacy projection (row, field, issue, value, stage, severity) and
 codes, composed once and cached for the session (`TARGETS.reload()` after
 editing templates).
 
-Settings live in `.settings.json` (gitignored, local only).
+Settings live in `.settings.json` (gitignored, local only). Environment
+variables of the same names override it for one run; the app never writes them.

@@ -13,6 +13,7 @@ from app.core.issues import Issues, Kind
 from app.core.validate import prepare, check
 from app.core.targets import TARGETS
 from app.core.migration import MigrationSet
+from app.core.settings import CONFIG
 from app.core.profile import profile_df
 from app.core.mapping import suggest_mapping, apply_mapping, save_mapping, load_mapping
 from app.core.transforms import REGISTRY, apply_recipe
@@ -286,21 +287,14 @@ class MainWindow(QMainWindow):
         return sc
 
     def _recent_paths(self) -> list[str]:
-        import pathlib
         try:
-            from app.core.settings import load
-            rec = load().get("recent_files", [])
-            return [p for p in rec if pathlib.Path(p).exists()][:10]
+            return CONFIG.recent_files()
         except Exception:
             return []
 
     def _push_recent(self, path: str):
         try:
-            from app.core.settings import load, save
-            cfg = load()
-            rec = [path] + [p for p in cfg.get("recent_files", []) if p != path]
-            cfg["recent_files"] = rec[:10]
-            save(cfg)
+            CONFIG.push_recent(path)
         except Exception:
             pass
 
@@ -419,14 +413,12 @@ class MainWindow(QMainWindow):
             self.refresh_recipe_list()
 
     def set_ai_key(self):
-        from app.core.settings import load, save
         from app.ui.settings_dialog import SettingsDialog
         from PySide6.QtWidgets import QApplication
-        dlg = SettingsDialog(self, load())
+        dlg = SettingsDialog(self, CONFIG)
         if dlg.exec():
-            cfg = dlg.result_cfg()
-            save(cfg)
-            apply_theme(QApplication.instance(), cfg.get("theme", "system"))
+            CONFIG.update(dlg.result_cfg())
+            apply_theme(QApplication.instance(), CONFIG.get("theme", "system"))
             self.status.setText("Setup saved. AI ready — try AI map.")
 
     def _set_ai_busy(self, busy: bool, text: str = ""):

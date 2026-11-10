@@ -42,3 +42,7 @@ starts carrying decisions.
   tenant's allowed values, which stay per target in `Target.code_columns`.
 - **Domain** — a vocabulary a column belongs to: country, currency, uom, status,
   payment, account. `Codes.domain_for(column)` is the only column -> domain map.
+- **Config** — `app/core/settings.py`: the one seam for local settings.
+  `Config(path, environ)` reads environment overrides, then the file, then
+  defaults; `update()` writes only the file; recent files (newest ten, existing
+  only) are owned here. `CONFIG` is the app's instance.

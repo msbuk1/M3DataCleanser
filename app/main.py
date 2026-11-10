@@ -1,14 +1,14 @@
 import sys
 from PySide6.QtWidgets import QApplication
+from app.core.settings import CONFIG
 from app.ui.main_window import MainWindow
 
 
 def main():
     app = QApplication(sys.argv)
     try:
-        from app.core.settings import load
         from app.ui.main_window import apply_theme
-        apply_theme(app, load().get("theme", "system"))
+        apply_theme(app, CONFIG.get("theme", "system"))
     except Exception:
         pass
     w = MainWindow()

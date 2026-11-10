@@ -4,9 +4,12 @@ from PySide6.QtWidgets import (
     QDialogButtonBox, QLabel, QPushButton, QHBoxLayout, QMessageBox
 )
 
+from app.core.ai_assist import DEFAULT_BASE_URL, DEFAULT_MODEL, AiSettings, test_connection
+from app.core.settings import Config
+
 
 class SettingsDialog(QDialog):
-    def __init__(self, parent, cfg: dict):
+    def __init__(self, parent, cfg: Config):
         super().__init__(parent)
         self.setWindowTitle("Setup")
         self.setMinimumWidth(480)
@@ -19,15 +22,15 @@ class SettingsDialog(QDialog):
         form.addRow("AI key", self.key)
 
         self.base = QLineEdit(cfg.get("M3_AI_BASE_URL", ""))
-        self.base.setPlaceholderText("https://token-plan-ams.xiaomimimo.com/v1")
+        self.base.setPlaceholderText(DEFAULT_BASE_URL)
         form.addRow("AI base URL", self.base)
 
         self.model = QComboBox()
         self.model.setEditable(True)
-        for m in ["mimo-v2.6-pro", cfg.get("M3_AI_MODEL", "")]:
+        for m in [DEFAULT_MODEL, cfg.get("M3_AI_MODEL", "")]:
             if m and self.model.findText(m) < 0:
                 self.model.addItem(m)
-        self.model.setCurrentText(cfg.get("M3_AI_MODEL", "mimo-v2.6-pro"))
+        self.model.setCurrentText(cfg.get("M3_AI_MODEL", DEFAULT_MODEL))
         form.addRow("AI model", self.model)
 
         self.theme = QComboBox()
@@ -54,16 +57,17 @@ class SettingsDialog(QDialog):
         btns.rejected.connect(self.reject)
         lay.addWidget(btns)
 
+    def typed_settings(self) -> AiSettings:
+        """The values as typed, without saving anything."""
+        return AiSettings(
+            base_url=self.base.text().strip() or DEFAULT_BASE_URL,
+            model=self.model.currentText().strip() or DEFAULT_MODEL,
+            api_key=self.key.text().strip(),
+        )
+
     def _test(self):
-        import os
-        os.environ["M3_AI_API_KEY"] = self.key.text().strip()
-        os.environ["M3_AI_BASE_URL"] = self.base.text().strip()
-        os.environ["M3_AI_MODEL"] = self.model.currentText().strip()
         try:
-            from app.core import ai_assist
-            import importlib
-            importlib.reload(ai_assist)
-            out = ai_assist._chat("Reply with one word: ok", "hello")
+            out = test_connection(self.typed_settings())
             self.test_lbl.setText(f"OK: {out[:80]}")
         except Exception as e:
             self.test_lbl.setText(f"Failed: {e}"[:300])
@@ -72,7 +76,7 @@ class SettingsDialog(QDialog):
     def result_cfg(self) -> dict:
         return {
             "M3_AI_API_KEY": self.key.text().strip(),
-            "M3_AI_BASE_URL": self.base.text().strip() or "https://token-plan-ams.xiaomimimo.com/v1",
-            "M3_AI_MODEL": self.model.currentText().strip() or "mimo-v2.6-pro",
+            "M3_AI_BASE_URL": self.base.text().strip() or DEFAULT_BASE_URL,
+            "M3_AI_MODEL": self.model.currentText().strip() or DEFAULT_MODEL,
             "theme": self.theme.currentText(),
         }
