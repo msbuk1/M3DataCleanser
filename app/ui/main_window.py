@@ -2,7 +2,7 @@
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
     QFileDialog, QComboBox, QTableView, QLabel, QMessageBox,
-    QTabWidget, QTableWidget, QTableWidgetItem, QListWidget, QLineEdit, QHeaderView
+    QTabWidget, QTableWidget, QTableWidgetItem, QListWidget, QHeaderView
 )
 from PySide6.QtCore import QAbstractTableModel, Qt, QThread, Signal, QTimer
 import pandas as pd

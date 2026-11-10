@@ -14,3 +14,16 @@ Templates in `templates/` use exact MI field names/lengths. Edit `code_tables.js
 - Customer: autonumber CUNO, legacy no -> YREF (+ ALCU first 10)
 - Load order: MMS200 Basic -> Fac -> Whs, then CRS610/620, then PDS001
 - Orphan check: `app/core/validate.py:find_orphans`
+
+## Dev
+```
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
+`app/core/issues.py` is the single record shape for validation errors, recipe
+changes and orphan checks; see `GLOSSARY.md` for the vocabulary. The ERRORS
+sheet is its legacy projection (row, field, issue, value, stage, severity) and
+`row` is the source row of the loaded file, so it survives dedupes.
+
+Settings live in `.settings.json` (gitignored, local only).
