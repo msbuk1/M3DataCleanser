@@ -159,7 +159,8 @@ def op_fill_defaults(df, col, fill_value=""):
 
 def op_drop_duplicates(df, col=None, subset=None, keep="first"):
     before = len(df)
-    df2 = df.drop_duplicates(subset=subset, keep=keep).reset_index(drop=True)
+    # keep the index: it carries src_row, and resetting it silently renumbers rows
+    df2 = df.drop_duplicates(subset=subset, keep=keep)
     return df2, _issues([(-1, ",".join(subset) if subset else "all", f"{before} rows", f"{len(df2)} rows", "AUTO")])
 
 REGISTRY = {

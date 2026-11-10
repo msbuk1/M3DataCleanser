@@ -2,6 +2,10 @@
 import pandas as pd
 import pathlib
 
+# Stable row identity assigned once, at load. Carried as the frame's index so it
+# survives every transform, and never written to exports (index=False).
+SRC_ROW = "src_row"
+
 
 def _unique(cols: list[str]) -> list[str]:
     seen: dict[str, int] = {}
@@ -44,4 +48,5 @@ def load_table(path: str) -> pd.DataFrame:
     df = df.loc[~(df == "").all(axis=1)]
     for c in df.columns:
         df[c] = df[c].astype(str).str.strip()
+    df.index = df.index.rename(SRC_ROW)
     return df
