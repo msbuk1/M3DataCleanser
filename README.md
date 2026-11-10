@@ -32,9 +32,10 @@ changes and orphan checks; see `GLOSSARY.md` for the vocabulary. The ERRORS
 sheet is its legacy projection (row, field, issue, value, stage, severity) and
 `row` is the source row of the loaded file, so it survives dedupes.
 
-`app/core/targets.py` is the target catalogue: template metadata plus tenant
-codes, composed once and cached for the session (`TARGETS.reload()` after
-editing templates).
+`app/core/session.py` owns the four-step flow and the migration set; the window
+just draws its state. `app/core/targets.py` is the target catalogue: template
+metadata plus tenant codes, composed once and cached for the session
+(`TARGETS.reload()` after editing templates).
 
 Settings live in `.settings.json` (gitignored, local only). Environment
 variables of the same names override it for one run; the app never writes them.

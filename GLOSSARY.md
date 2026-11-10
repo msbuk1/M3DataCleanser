@@ -46,3 +46,8 @@ starts carrying decisions.
   `Config(path, environ)` reads environment overrides, then the file, then
   defaults; `update()` writes only the file; recent files (newest ten, existing
   only) are owned here. `CONFIG` is the app's instance.
+- **Session** — `app/core/session.py`: one owner for the open file's pipeline
+  (raw -> cleaned -> mapped -> clean + issues) and the migration set. Every
+  change to the data, recipe or mapping clears validation, so a stale validated
+  frame cannot be exported. `export()` and `add_to_migration()` require a
+  validated frame; the window only draws the state.

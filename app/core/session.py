@@ -52,8 +52,9 @@ class Session:
         self._invalidate()
         self.auto_map()
 
-    def profile(self) -> pd.DataFrame:
-        return profile_df(self.raw) if self.raw is not None else pd.DataFrame()
+    def profile(self, df: pd.DataFrame | None = None) -> pd.DataFrame:
+        frame = df if df is not None else self.raw
+        return profile_df(frame) if frame is not None else pd.DataFrame()
 
     def working_df(self) -> pd.DataFrame | None:
         return self.cleaned if self.cleaned is not None else self.raw

@@ -8,15 +8,11 @@ from PySide6.QtCore import QAbstractTableModel, Qt, QThread, Signal, QTimer
 import pandas as pd
 import pathlib
 
-from app.core.io import load_table
 from app.core.issues import Issues, Kind
-from app.core.validate import prepare, check
 from app.core.targets import TARGETS
-from app.core.migration import MigrationSet
 from app.core.settings import CONFIG
-from app.core.profile import profile_df
-from app.core.mapping import suggest_mapping, apply_mapping, save_mapping, load_mapping
-from app.core.transforms import REGISTRY, apply_recipe
+from app.core.session import Session, SessionError
+from app.core.transforms import REGISTRY
 from app.core.score import cleanliness_score
 
 
@@ -72,13 +68,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle("M3 Data Cleanser — Profile / Cleanse / Map / Validate")
         self.resize(1200, 780)
-        self.raw: pd.DataFrame | None = None
-        self.cleaned: pd.DataFrame | None = None
-        self.clean: pd.DataFrame | None = None
-        self.issues: Issues | None = None
-        self.mapping: dict = {}
-        self.recipe: list[dict] = []
-        self.migration = MigrationSet()
+        self.session = Session()
         self._member_names: list[str] = []
 
         root = QWidget()
@@ -88,7 +78,7 @@ class MainWindow(QMainWindow):
         bar = QHBoxLayout()
         self.tpl = QComboBox()
         self.tpl.addItems(TARGETS.list())
-        self.tpl.currentTextChanged.connect(self.auto_map)
+        self.tpl.currentTextChanged.connect(self._on_template_changed)
         b_open = QPushButton("Open")
         b_open.clicked.connect(self.open_file)
         b_recent = QPushButton("Recent ▾")
@@ -321,31 +311,31 @@ class MainWindow(QMainWindow):
         self.open_path(path)
 
     def open_path(self, path: str):
-        self.path = path
         self._push_recent(path)
-        self.raw = load_table(path)
-        self.cleaned = None
-        self.clean = None
-        self.issues = None
-        self.recipe = []
+        self.session.load(path, self._target())
+        raw = self.session.raw
         self.c_list.clear()
         self.render_issues()
-        self.v_preview.setModel(DFModel(self.raw.head(500)))
+        self.v_preview.setModel(DFModel(raw.head(500)))
         self._autosize(self.v_preview)
-        prof = profile_df(self.raw)
+        prof = self.session.profile()
         self.v_profile.setModel(DFModel(prof))
         self._autosize(self.v_profile)
         self.c_col.clear()
-        self.c_col.addItems(list(self.raw.columns))
+        self.c_col.addItems(list(raw.columns))
         bad = prof[prof["missing_%"] > 20].shape[0]
-        self.status.setText(f"{pathlib.Path(path).name}: {len(self.raw)} rows. {bad} cols >20% missing. Cleanse -> Map -> Validate.")
-        self._score_for(self.raw, None, "raw")
-        self.auto_map()
+        self.status.setText(f"{pathlib.Path(path).name}: {len(raw)} rows. {bad} cols >20% missing. Cleanse -> Map -> Validate.")
+        self._score_for(raw, None, "raw")
+        self.render_map()
         self.tabs.setCurrentIndex(2)
+
+    def _on_template_changed(self):
+        self.session.set_target(self._target())
+        self.auto_map()
 
     def add_step(self):
         from app.ui.step_dialog import StepDialog
-        df = self.working_df()
+        df = self.session.working_df()
         cols = list(df.columns) if df is not None else []
         if not cols:
             return
@@ -354,14 +344,14 @@ class MainWindow(QMainWindow):
         dlg = StepDialog(self, cols, seed)
         if dlg.exec():
             r = dlg.result()
-            step = {"id": f"s{len(self.recipe)+1:02d}", "op": r["op"], "column": r["column"],
+            step = {"id": f"s{len(self.session.recipe)+1:02d}", "op": r["op"], "column": r["column"],
                     "params": r["params"], "enabled": True, "note": ""}
-            self.recipe.append(step)
+            self.session.add_step(step)
             self.refresh_recipe_list()
 
     def refresh_recipe_list(self):
         self.c_list.clear()
-        for s in self.recipe:
+        for s in self.session.recipe:
             mark = "" if s.get("enabled", True) else "[off] "
             p = s.get("params", {})
             desc = {"trim": "trim spaces", "change_case": str(p.get("case", "upper")),
@@ -374,43 +364,37 @@ class MainWindow(QMainWindow):
 
     def _selected_step(self):
         r = self.c_list.currentRow()
-        return r if 0 <= r < len(self.recipe) else None
+        return r if 0 <= r < len(self.session.recipe) else None
 
     def edit_step(self):
         from app.ui.step_dialog import StepDialog
         r = self._selected_step()
         if r is None:
             return
-        df = self.working_df()
+        df = self.session.working_df()
         cols = list(df.columns) if df is not None else []
-        dlg = StepDialog(self, cols, self.recipe[r])
+        dlg = StepDialog(self, cols, self.session.recipe[r])
         if dlg.exec():
-            res = dlg.result()
-            self.recipe[r]["op"] = res["op"]
-            self.recipe[r]["column"] = res["column"]
-            self.recipe[r]["params"] = res["params"]
+            self.session.update_step(r, dlg.result())
             self.refresh_recipe_list()
 
     def delete_step(self):
         r = self._selected_step()
         if r is not None:
-            self.recipe.pop(r)
+            self.session.remove_step(r)
             self.refresh_recipe_list()
 
     def move_step(self, d: int):
         r = self._selected_step()
         if r is None:
             return
-        n = r + d
-        if 0 <= n < len(self.recipe):
-            self.recipe[r], self.recipe[n] = self.recipe[n], self.recipe[r]
-            self.refresh_recipe_list()
-            self.c_list.setCurrentRow(n)
+        n = self.session.move_step(r, d)
+        self.refresh_recipe_list()
+        self.c_list.setCurrentRow(n)
 
     def undo_step(self):
-        if self.recipe:
-            self.recipe.pop()
-            self.refresh_recipe_list()
+        self.session.undo_step()
+        self.refresh_recipe_list()
 
     def set_ai_key(self):
         from app.ui.settings_dialog import SettingsDialog
@@ -450,7 +434,7 @@ class MainWindow(QMainWindow):
 
     def ai_map(self):
         from app.core.ai_assist import suggest_mapping_ai, is_configured
-        df = self.working_df()
+        df = self.session.working_df()
         if df is None:
             return
         if not is_configured():
@@ -473,21 +457,22 @@ class MainWindow(QMainWindow):
         if "_error" in (sug or {}):
             QMessageBox.warning(self, "AI map failed", sug["_error"][:1000])
             return
-        df = self.working_df()
-        self.mapping = {c: (sug or {}).get(c, "") for c in df.columns}
+        df = self.session.working_df()
+        self.session.set_mapping({c: (sug or {}).get(c, "") for c in df.columns})
         self.render_map()
+        self.render_issues()
         self.status.setText("AI mapping done — review dropdowns, then Validate.")
 
     def ai_fixes(self):
         from app.core.ai_assist import suggest_recipe_ai, is_configured
-        df = self.working_df()
+        df = self.session.working_df()
         if df is None:
             return
         if not is_configured():
             QMessageBox.information(self, "AI not configured", "Click AI key first.")
             return
         self._set_ai_busy(True, "Calling AI for fixes…")
-        prof = profile_df(df).to_dict(orient="records")
+        prof = self.session.profile(df).to_dict(orient="records")
         samples = {c: df[c].head(3).tolist() for c in list(df.columns)[:15]}
         top_values = {}
         for c in list(df.columns)[:15]:
@@ -509,62 +494,54 @@ class MainWindow(QMainWindow):
             if s.get("op") == "error":
                 QMessageBox.warning(self, "AI suggest failed", str(s["params"])[:1000])
                 return
-            s.setdefault("id", f"s{len(self.recipe)+1:02d}")
+            s.setdefault("id", f"s{len(self.session.recipe)+1:02d}")
             s.setdefault("enabled", True)
             s.setdefault("note", "AI")
-            self.recipe.append(s)
+            self.session.add_step(s)
         self.refresh_recipe_list()
         self.status.setText(f"AI added {len(steps or [])} steps — double-click to edit, then Apply recipe.")
 
     def apply_recipe_ui(self):
-        if self.raw is None:
+        if self.session.raw is None:
             return
         self.b_apply.setEnabled(False)
         try:
-            out, iss = apply_recipe(self.raw, self.recipe, codes=self._target().codes)
+            notes = self.session.apply_recipe()
         except Exception as e:
             QMessageBox.warning(self, "Apply failed", str(e)[:1000])
             self.b_apply.setEnabled(True)
             return
         self.b_apply.setEnabled(True)
-        self.cleaned = out
+        out = self.session.cleaned
         self.c_preview.setModel(DFModel(out.head(500)))
         self._autosize(self.c_preview)
-        skipped = iss.count(kind=Kind.SKIPPED)
-        self.status.setText(f"Recipe {len(self.recipe)} steps -> {len(out)} rows, {len(iss)} notes ({skipped} skipped). Re-edit + Apply as needed.")
-        self._score_for(out, iss, "cleansed")
+        skipped = notes.count(kind=Kind.SKIPPED)
+        self.status.setText(f"Recipe {len(self.session.recipe)} steps -> {len(out)} rows, {len(notes)} notes ({skipped} skipped). Re-edit + Apply as needed.")
+        self._score_for(out, notes, "cleansed")
         # refresh mapping cols
         self.c_col.clear()
         self.c_col.addItems(list(out.columns))
-        self.auto_map()
+        self.session.auto_map()
+        self.render_map()
+        self.render_issues()
 
     def save_recipe_ui(self):
-        import json
         p, _ = QFileDialog.getSaveFileName(self, "Save recipe", "recipes/recipe.json", "JSON (*.json)")
         if p:
-            pathlib.Path(p).write_text(json.dumps({"version": 1, "steps": self.recipe}, indent=2), encoding="utf-8")
-            self.status.setText(f"Saved {len(self.recipe)} steps to {pathlib.Path(p).name}")
+            self.session.save_recipe(p)
+            self.status.setText(f"Saved {len(self.session.recipe)} steps to {pathlib.Path(p).name}")
 
     def load_recipe_ui(self):
-        import json
         p, _ = QFileDialog.getOpenFileName(self, "Load recipe", "recipes", "JSON (*.json)")
         if not p:
             return
         try:
-            data = json.loads(pathlib.Path(p).read_text(encoding="utf-8"))
-            steps = data.get("steps", data) if isinstance(data, dict) else data
-            # re-id to keep stable
-            for i, s in enumerate(steps):
-                s.setdefault("id", f"s{i+1:02d}")
-                s.setdefault("enabled", True)
-            self.recipe = steps
+            steps = self.session.load_recipe(p)
             self.refresh_recipe_list()
+            self.render_issues()
             self.status.setText(f"Loaded {len(steps)} steps — hit Apply to re-run.")
         except Exception as e:
             QMessageBox.warning(self, "Load failed", str(e)[:500])
-
-    def working_df(self):
-        return self.cleaned if self.cleaned is not None else self.raw
 
     def _target(self):
         """The selected target. Targets owns the cache; the combo stays the only selection."""
@@ -574,23 +551,18 @@ class MainWindow(QMainWindow):
         return [""] + list(self._target().fields)
 
     def auto_map(self):
-        df = self.working_df()
-        if df is None:
+        if self.session.raw is None:
             return
-        tpl = self._target()
-        fresh = suggest_mapping(list(df.columns), list(tpl.fields.values()))
-        # preserve manual edits for cols that still exist
-        for k in list(df.columns):
-            if k in self.mapping and self.mapping[k]:
-                fresh[k] = self.mapping[k]
-        self.mapping = fresh
+        if self.t_map.rowCount():
+            self.session.set_mapping(self.read_map_ui_silent())
+        self.session.auto_map()
         self.render_map()
 
     def render_map(self):
         from functools import partial
         fields = self.m3_field_names()
-        self.t_map.setRowCount(len(self.mapping))
-        for r, (lc, m3) in enumerate(self.mapping.items()):
+        self.t_map.setRowCount(len(self.session.mapping))
+        for r, (lc, m3) in enumerate(self.session.mapping.items()):
             self.t_map.setItem(r, 0, QTableWidgetItem(lc))
             cb = QComboBox()
             cb.addItems(fields)
@@ -611,11 +583,13 @@ class MainWindow(QMainWindow):
             it.setFlags(Qt.ItemIsSelectable | Qt.ItemIsEnabled)
             self.t_map.setItem(r, c, it)
         if refresh_info:
+            self.session.set_mapping(self.read_map_ui_silent())
             self._refresh_map_info()
+            self.render_issues()
 
     def _refresh_map_info(self):
         try:
-            df = self.working_df()
+            df = self.session.working_df()
             n_src = len(df.columns) if df is not None else 0
             m = self.read_map_ui_silent()
             n_mapped = sum(1 for v in m.values() if v)
@@ -645,29 +619,23 @@ class MainWindow(QMainWindow):
             lc = self.t_map.item(r, 0).text()
             cb = self.t_map.cellWidget(r, 1)
             m[lc] = cb.currentText()
-        self.mapping = m
         return m
 
     def save_map(self):
-        if not self.mapping:
+        mapping = self.read_map_ui()
+        if not any(mapping.values()):
             return
+        self.session.set_mapping(mapping)
         p, _ = QFileDialog.getSaveFileName(self, "Save mapping", "recipes/map.json", "JSON (*.json)")
         if p:
-            save_mapping(p, self.read_map_ui())
+            self.session.save_mapping(p)
 
     def load_map(self):
         p, _ = QFileDialog.getOpenFileName(self, "Load mapping", "recipes", "JSON (*.json)")
         if p:
-            loaded = load_mapping(p)
-            df = self.working_df()
-            if df is not None:
-                # keep all source cols, overlay loaded choices where they match
-                merged = {c: loaded.get(c, self.mapping.get(c, "")) for c in df.columns}
-                # keep extras from file that still exist as M3 fields (harmless)
-                self.mapping = merged
-            else:
-                self.mapping = loaded
+            self.session.load_mapping(p)
             self.render_map()
+            self.render_issues()
 
     def _issues_frame(self, issues, severity="all", with_target=False):
         columns = ["row"] + (["target"] if with_target else []) + ["severity", "stage", "field", "kind", "value"]
@@ -689,27 +657,29 @@ class MainWindow(QMainWindow):
         )
 
     def render_issues(self):
-        items = self.issues if self.issues is not None else []
+        issues = self.session.issues
+        items = issues if issues is not None else []
         frame = self._issues_frame(items, self.sev_filter.currentText())
         self.v_errors.setModel(DFModel(frame.head(1000)))
         self._autosize(self.v_errors)
-        summary = self.issues.summary() if self.issues is not None else {"error": 0, "warn": 0, "note": 0}
+        summary = issues.summary() if issues is not None else {"error": 0, "warn": 0, "note": 0}
         self.issue_info.setText(f"error {summary['error']} · warn {summary['warn']} · note {summary['note']}")
 
     def refresh_migration(self, issues=None):
-        checked = issues if issues is not None else self.migration.check()
+        migration = self.session.migration
+        checked = issues if issues is not None else migration.check()
         counts = {}
         for it in checked:
             bucket = counts.setdefault(it.target, {"error": 0, "warn": 0, "note": 0})
             bucket[it.severity.value] += 1
         rows = []
-        for name in self.migration.load_order():
-            target = self.migration.target(name)
+        for name in migration.load_order():
+            target = migration.target(name)
             c = counts.get(name, {"error": 0, "warn": 0, "note": 0})
             rows.append({
                 "order": target.order,
                 "target": name,
-                "rows": len(self.migration.frame(name)),
+                "rows": len(migration.frame(name)),
                 "error": c["error"],
                 "warn": c["warn"],
                 "note": c["note"],
@@ -726,75 +696,71 @@ class MainWindow(QMainWindow):
         )
 
     def add_to_migration(self):
-        if self.clean is None or self.issues is None:
+        try:
+            name = self.session.add_to_migration()
+        except SessionError:
             QMessageBox.warning(self, "No validation", "Validate the current file first.")
             return
-        target = self._target()
-        self.migration.add(target, self.clean)
         self.refresh_migration()
+        migration = self.session.migration
         self.status.setText(
-            f"Added {target.name} — {len(self.migration)} target(s) in load order: {', '.join(self.migration.load_order())}"
+            f"Added {name} — {len(migration)} target(s) in load order: {', '.join(migration.load_order())}"
         )
 
     def check_migration(self):
-        if not self.migration:
+        migration = self.session.migration
+        if not migration:
             QMessageBox.information(self, "Migration empty", "Add at least one validated target first.")
             return
-        issues = self.migration.check()
+        issues = migration.check()
         self.refresh_migration(issues)
         summary = issues.summary()
         self.status.setText(
-            f"Migration check: {len(self.migration)} targets, {summary['error']} errors, {summary['warn']} warnings."
+            f"Migration check: {len(migration)} targets, {summary['error']} errors, {summary['warn']} warnings."
         )
         self.tabs.setCurrentIndex(5)
 
     def export_migration(self):
-        if not self.migration:
+        migration = self.session.migration
+        if not migration:
             QMessageBox.information(self, "Migration empty", "Add at least one validated target first.")
             return
         directory = QFileDialog.getExistingDirectory(self, "Export migration to")
         if not directory:
             return
-        written = self.migration.export(directory)
+        written = migration.export(directory)
         QMessageBox.information(self, "Exported", f"Wrote {len(written)} files to {directory}.")
 
     def remove_member(self):
         index = self.v_members.currentIndex()
         if not index.isValid() or index.row() >= len(self._member_names):
             return
-        self.migration.remove(self._member_names[index.row()])
+        self.session.migration.remove(self._member_names[index.row()])
         self.refresh_migration()
 
     def clear_migration(self):
-        self.migration.clear()
+        self.session.migration.clear()
         self.refresh_migration()
 
     def run_validate(self):
-        df = self.working_df()
-        if df is None:
+        if self.session.raw is None:
             QMessageBox.warning(self, "No file", "Open a legacy file first.")
             return
-        mapping = self.read_map_ui()
-        mapped = apply_mapping(df, mapping)
-        if mapped.empty:
-            QMessageBox.warning(self, "Empty mapping", "Map at least one column to an M3 field.")
+        self.session.set_mapping(self.read_map_ui())
+        try:
+            issues = self.session.validate()
+        except SessionError as e:
+            QMessageBox.warning(self, "Cannot validate", str(e))
             return
-        target = self._target()
-        self.clean = prepare(mapped, target)
-        self.issues = check(self.clean, target)
         self.render_issues()
-        self.status.setText(f"Mapped {len(mapped.columns)} cols -> {self.tpl.currentText()}: {len(self.issues)} issues.")
-        self._score_for(mapped, self.issues, "M3-ready")
+        mapped = self.session.mapped
+        self.status.setText(f"Mapped {len(mapped.columns)} cols -> {self.tpl.currentText()}: {len(issues)} issues.")
+        self._score_for(mapped, issues, "M3-ready")
         self.tabs.setCurrentIndex(4)
 
     def export(self):
-        if self.clean is None or self.issues is None:
+        if not self.session.validated:
             QMessageBox.warning(self, "No validation", "Run Validate first.")
             return
-        import json
-        out = pathlib.Path(self.path)
-        self.clean.to_csv(out.parent / f"M3_READY_{out.stem}.csv", index=False)
-        self.issues.frame(legacy=True).to_excel(out.parent / f"ERRORS_{out.stem}.xlsx", index=False)
-        save_mapping(str(out.parent / f"MAP_{out.stem}.json"), self.mapping)
-        pathlib.Path(out.parent / f"RECIPE_{out.stem}.json").write_text(json.dumps({"version": 1, "steps": self.recipe}, indent=2))
-        QMessageBox.information(self, "Exported", "Wrote M3_READY + ERRORS + MAP + RECIPE next to source file.")
+        written = self.session.export()
+        QMessageBox.information(self, "Exported", f"Wrote {len(written)} files next to the source file.")
