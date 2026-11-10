@@ -82,8 +82,8 @@ for src, dst, entity, mi, txn, keys in JOBS:
         "field_count": len(flds),
         "fields": flds,
     }
-    # preserve app-specific extras
-    for k in ("autonumber", "legacy_map", "cross_checks", "note"):
+    # preserve app-specific extras that the doc parser cannot know about
+    for k in ("autonumber", "legacy_map", "cross_checks", "note", "defaults_key", "order", "code_tables"):
         if k in prev:
             tpl[k] = prev[k]
     # re-add cross-checks / notes lost in first pass

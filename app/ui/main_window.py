@@ -10,7 +10,8 @@ import pathlib
 
 from app.core.io import load_table
 from app.core.issues import Issues, Kind
-from app.core.validate import load_template, load_codes, prepare, check
+from app.core.validate import prepare, check
+from app.core.targets import TARGETS
 from app.core.profile import profile_df
 from app.core.mapping import suggest_mapping, apply_mapping, save_mapping, load_mapping
 from app.core.transforms import REGISTRY, apply_recipe
@@ -47,16 +48,6 @@ class AiWorker(QThread):
         except Exception as e:
             self.done.emit(None, str(e))
 
-TEMPLATES = [
-    "MMS200_Basic.json",
-    "MMS200_Fac.json",
-    "MMS200_Whs.json",
-    "CRS610.json",
-    "CRS620.json",
-    "PDS001_Header.json",
-]
-
-
 class DFModel(QAbstractTableModel):
     def __init__(self, df: pd.DataFrame):
         super().__init__()
@@ -92,7 +83,7 @@ class MainWindow(QMainWindow):
 
         bar = QHBoxLayout()
         self.tpl = QComboBox()
-        self.tpl.addItems(TEMPLATES)
+        self.tpl.addItems(TARGETS.list())
         self.tpl.currentTextChanged.connect(self.auto_map)
         b_open = QPushButton("Open")
         b_open.clicked.connect(self.open_file)
@@ -440,7 +431,7 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "AI not configured", "Click AI key first, then AI map. Using heuristic for now.")
             return self.auto_map()
         self._set_ai_busy(True, "Calling AI for mapping…")
-        m3 = [f["name"] for f in load_template(self.tpl.currentText())["fields"]]
+        m3 = list(self._target().fields)
         samples = {c: df[c].head(3).tolist() for c in list(df.columns)[:20]}
         cols = list(df.columns)
         self._w = AiWorker(suggest_mapping_ai, cols, m3, samples)
@@ -549,15 +540,19 @@ class MainWindow(QMainWindow):
     def working_df(self):
         return self.cleaned if self.cleaned is not None else self.raw
 
+    def _target(self):
+        """The selected target. Targets owns the cache; the combo stays the only selection."""
+        return TARGETS.get(self.tpl.currentText())
+
     def m3_field_names(self):
-        return [""] + [f["name"] for f in load_template(self.tpl.currentText())["fields"]]
+        return [""] + list(self._target().fields)
 
     def auto_map(self):
         df = self.working_df()
         if df is None:
             return
-        tpl = load_template(self.tpl.currentText())
-        fresh = suggest_mapping(list(df.columns), tpl["fields"])
+        tpl = self._target()
+        fresh = suggest_mapping(list(df.columns), list(tpl.fields.values()))
         # preserve manual edits for cols that still exist
         for k in list(df.columns):
             if k in self.mapping and self.mapping[k]:
@@ -567,8 +562,6 @@ class MainWindow(QMainWindow):
 
     def render_map(self):
         from functools import partial
-        tpl = load_template(self.tpl.currentText())
-        meta = {f["name"]: f for f in tpl.get("fields", [])}
         fields = self.m3_field_names()
         self.t_map.setRowCount(len(self.mapping))
         for r, (lc, m3) in enumerate(self.mapping.items()):
@@ -584,12 +577,9 @@ class MainWindow(QMainWindow):
         self._refresh_map_info()
 
     def _update_map_meta(self, r, _text=None, refresh_info=True):
-        from PySide6.QtWidgets import QTableWidgetItem
-        tpl = load_template(self.tpl.currentText())
-        meta = {f["name"]: f for f in tpl.get("fields", [])}
         cb = self.t_map.cellWidget(r, 1)
         m3 = cb.currentText() if cb is not None else ""
-        f = meta.get(m3, {})
+        f = self._target().fields.get(m3, {})
         for c, val in ((2, f.get("desc", "")), (3, str(f.get("len", ""))), (4, "Y" if f.get("required") else ""), (5, f.get("type", ""))):
             it = QTableWidgetItem(val)
             it.setFlags(Qt.ItemIsSelectable | Qt.ItemIsEnabled)
@@ -603,10 +593,9 @@ class MainWindow(QMainWindow):
             n_src = len(df.columns) if df is not None else 0
             m = self.read_map_ui_silent()
             n_mapped = sum(1 for v in m.values() if v)
-            tpl = load_template(self.tpl.currentText())
-            req = [f["name"] for f in tpl.get("fields", []) if f.get("required")]
+            required = self._target().required
             mapped_vals = set(m.values())
-            missing = [r for r in req if r not in mapped_vals]
+            missing = [r for r in required if r not in mapped_vals]
             self.map_info.setText(f"{n_src} source cols | {n_mapped} mapped | required missing: {', '.join(missing) if missing else 'none'}")
         except Exception:
             pass
@@ -689,10 +678,9 @@ class MainWindow(QMainWindow):
         if mapped.empty:
             QMessageBox.warning(self, "Empty mapping", "Map at least one column to an M3 field.")
             return
-        tpl = load_template(self.tpl.currentText())
-        codes = load_codes()
-        self.clean = prepare(mapped, tpl, codes)
-        self.issues = check(self.clean, tpl, codes)
+        target = self._target()
+        self.clean = prepare(mapped, target)
+        self.issues = check(self.clean, target)
         self.render_issues()
         self.status.setText(f"Mapped {len(mapped.columns)} cols -> {self.tpl.currentText()}: {len(self.issues)} issues.")
         self._score_for(mapped, self.issues, "M3-ready")

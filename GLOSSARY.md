@@ -20,3 +20,9 @@ starts carrying decisions.
 - **Issues module** — `app/core/issues.py`: the collector and the only place
   that defines kinds, severities, and the two frame projections
   (full, and legacy for the ERRORS sheet).
+- **Target** — one M3 MI target, composed of a template's field specs and the
+  tenant code tables that apply to it: `fields`, `required`, `keys`, `defaults`,
+  `code_columns`, `cross_checks`, `order`. Loaded by name through the catalogue.
+- **Target catalogue** — `app/core/targets.py`: `Targets(directory)` with
+  `get(name)`, `list()` (load order) and `reload()`; the app uses the cached
+  module-level `TARGETS`. It is the only reader of `templates/`.
