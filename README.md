@@ -1,0 +1,16 @@
+# M3 Data Cleanser (CloudSuite, desktop)
+
+Legacy CSV/Excel -> M3 MI-ready CSV + ERRORS Excel. Targets MMS200MI, CRS610MI, CRS620MI, PDS001MI.
+
+## Run
+```
+pip install -r requirements.txt
+python -m app.main
+```
+Flow: Open CSV/Excel -> pick template -> Validate -> Export.
+
+Templates in `templates/` use exact MI field names/lengths. Edit `code_tables.json` per tenant (FACI/WHLO/UNMS/CSCD/CUCD + Whs defaults).
+
+- Customer: autonumber CUNO, legacy no -> YREF (+ ALCU first 10)
+- Load order: MMS200 Basic -> Fac -> Whs, then CRS610/620, then PDS001
+- Orphan check: `app/core/validate.py:find_orphans`

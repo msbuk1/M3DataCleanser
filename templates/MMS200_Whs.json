@@ -1,0 +1,1026 @@
+{
+  "entity": "ItemWarehouse",
+  "mi_program": "MMS200MI",
+  "transaction": "AddItmWhs",
+  "keys": [
+    "CONO",
+    "FACI",
+    "WHLO",
+    "ITNO"
+  ],
+  "source_doc": "MMS200MI \u2014 Item Warehouse.md",
+  "field_count": 144,
+  "fields": [
+    {
+      "name": "WHLO",
+      "desc": "Warehouse",
+      "len": 3,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "ITNO",
+      "desc": "Item number",
+      "len": 15,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "ALMT",
+      "desc": "Allocation method",
+      "len": 1,
+      "type": "number",
+      "required": true
+    },
+    {
+      "name": "STMT",
+      "desc": "Storage method",
+      "len": 1,
+      "type": "number",
+      "required": true
+    },
+    {
+      "name": "SPMT",
+      "desc": "Issue method",
+      "len": 1,
+      "type": "number",
+      "required": true
+    },
+    {
+      "name": "RESP",
+      "desc": "Responsible",
+      "len": 10,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "PLCD",
+      "desc": "Planning policy",
+      "len": 2,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "ABCD",
+      "desc": "ABC class - volume",
+      "len": 1,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "ABFC",
+      "desc": "ABC class - frequency",
+      "len": 1,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "ACOC",
+      "desc": "ABC class - contribution",
+      "len": 1,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "PUIT",
+      "desc": "Acquisition code",
+      "len": 1,
+      "type": "number",
+      "required": true
+    },
+    {
+      "name": "ORTY",
+      "desc": "Order type",
+      "len": 3,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "FACI",
+      "desc": "Facility",
+      "len": 3,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "STRL",
+      "desc": "History storage method",
+      "len": 1,
+      "type": "number",
+      "required": true
+    },
+    {
+      "name": "STAT",
+      "desc": "Status",
+      "len": 2,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "CPCD",
+      "desc": "CTP policy",
+      "len": 3,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "CONO",
+      "desc": "Company",
+      "len": 3,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "STQT",
+      "desc": "On-hand balance approved",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "QUQT",
+      "desc": "On-hand balance for inspection",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "RJQT",
+      "desc": "Rejected on-hand balance",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "ALQT",
+      "desc": "Allocated quantity - basic U/M",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "AVAL",
+      "desc": "Allocatable on-hand balance",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "PLQT",
+      "desc": "Picking list quantity - basic U/M",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "COMG",
+      "desc": "Container management",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "STTX",
+      "desc": "Note",
+      "len": 30,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "ORQT",
+      "desc": "Ordered quantity - basic U/M",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "REQT",
+      "desc": "Reserved quantity",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "RLQT",
+      "desc": "Reserved quantity to backorder",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "REQP",
+      "desc": "Reserved quantity - planned orders",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "IDDT",
+      "desc": "Last receipt date",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "ODDT",
+      "desc": "Last issue date",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "INDT",
+      "desc": "Latest physical inventory date",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "PRDC",
+      "desc": "Priority date selection",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "INCD",
+      "desc": "Physical inventory cycle",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "NUIN",
+      "desc": "Number of records for physical inventory",
+      "len": 4,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "USYE",
+      "desc": "Annual usage",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "AVST",
+      "desc": "Average on-hand balance",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "DILE",
+      "desc": "Projected on-hand at end of lead time",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "BUYE",
+      "desc": "Buyer",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "SUNO",
+      "desc": "Supplier number",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "WHTY",
+      "desc": "Warehouse type",
+      "len": 2,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "WHSY",
+      "desc": "Warehouse subtype",
+      "len": 1,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "INSC",
+      "desc": "Statistics storage group",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "DIGR",
+      "desc": "Distribution group",
+      "len": 2,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "WHSL",
+      "desc": "Location",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "SLTP",
+      "desc": "Stock zone",
+      "len": 2,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "NUS7",
+      "desc": "Number of balance IDs",
+      "len": 7,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "TOMU",
+      "desc": "Issue multiple",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "WHLT",
+      "desc": "Location type",
+      "len": 2,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "PISE",
+      "desc": "Warehouse equipment",
+      "len": 2,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "MABC",
+      "desc": "ABC class - manual",
+      "len": 1,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "ABCM",
+      "desc": "ABC method - volume",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "ABFM",
+      "desc": "ABC method - frequency",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "ACOM",
+      "desc": "ABC method - contribution",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "PRIF",
+      "desc": "Priority value",
+      "len": 3,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "SODY",
+      "desc": "Run-out time",
+      "len": 3,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "REOP",
+      "desc": "Reorder point",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "OPOM",
+      "desc": "Reorder point method",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "SSQT",
+      "desc": "Safety stock",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "SSMT",
+      "desc": "Safety stock method",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "MSSQ",
+      "desc": "Manual safety stock",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "SSDA",
+      "desc": "Safety stock unit",
+      "len": 3,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "SCGR",
+      "desc": "Service level",
+      "len": 5,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "MXST",
+      "desc": "Maximum stock",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "MXSM",
+      "desc": "Maximum stock method",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "MXPC",
+      "desc": "Maximum stock percentage",
+      "len": 3,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "EOQT",
+      "desc": "Order quantity",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "EOQM",
+      "desc": "Order policy",
+      "len": 2,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "EQDA",
+      "desc": "Economical order quantity days",
+      "len": 3,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "YEQT",
+      "desc": "Annual demand",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "YEQM",
+      "desc": "Annual demand method",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "LOQT",
+      "desc": "Minimum order quantity",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "MOQT",
+      "desc": "Maximum order quantity",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "SUWH",
+      "desc": "Supplying warehouse",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "DPID",
+      "desc": "Period frame",
+      "len": 2,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "PRCD",
+      "desc": "Forecast method",
+      "len": 2,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "FCCM",
+      "desc": "Forecast logic",
+      "len": 2,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "LYQT",
+      "desc": "Fixed annual demand",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "LRYE",
+      "desc": "Fixed acquisition requirement",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "PFTM",
+      "desc": "Planning time fence",
+      "len": 3,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "LEA1",
+      "desc": "Supply lead time",
+      "len": 3,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "LEA2",
+      "desc": "Inspection lead time",
+      "len": 3,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "LEA3",
+      "desc": "Transportation lead time",
+      "len": 3,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "LEAT",
+      "desc": "Lead time",
+      "len": 3,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "UNMU",
+      "desc": "Order multiple",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "SVEI",
+      "desc": "Multiple supply",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "LEVL",
+      "desc": "Lowest level",
+      "len": 2,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "LEVD",
+      "desc": "Lowest level DO",
+      "len": 2,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "PLHZ",
+      "desc": "Planning horizon",
+      "len": 3,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "DMFN",
+      "desc": "Demand time fence",
+      "len": 3,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "CONC",
+      "desc": "Continuous net change",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "SATD",
+      "desc": "Safety time",
+      "len": 3,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "ALQC",
+      "desc": "Quantity controlled allocation",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "OPLC",
+      "desc": "Planning method",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "MSCH",
+      "desc": "Master scheduled",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "SHCC",
+      "desc": "Distribution/supplier calendar check",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "ZCAC",
+      "desc": "Zero mark",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "INSL",
+      "desc": "Inspection location",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "NCCA",
+      "desc": "Net change calculation active",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "DIVI",
+      "desc": "Division",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "DDEX",
+      "desc": "Time phased safety stock exists",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "PLIC",
+      "desc": "Picking list information control",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "PPMC",
+      "desc": "Pending planning method change",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "MPCD",
+      "desc": "Calculation date - material planning",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "MPCT",
+      "desc": "Calculation time - material planning",
+      "len": 6,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "DCSS",
+      "desc": "Time phased safety stock",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "RPOP",
+      "desc": "Responsible - planned purchase order",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "BCOS",
+      "desc": "Standard cost - warehouse",
+      "len": 19,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "TXID",
+      "desc": "Text identity",
+      "len": 13,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "DTID",
+      "desc": "Data identity",
+      "len": 13,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "DPLO",
+      "desc": "Default pack location",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "DDLO",
+      "desc": "Default docking location",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "SPLC",
+      "desc": "Delivery split rule",
+      "len": 2,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "ALS1",
+      "desc": "Allocate non-approved balance ID",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "POOT",
+      "desc": "Point of time table",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "VTCP",
+      "desc": "VAT code - purchase",
+      "len": 2,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "VTCS",
+      "desc": "VAT code - sales",
+      "len": 2,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "MNUN",
+      "desc": "Main unit of calculation",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "GRTS",
+      "desc": "Distribution group technology",
+      "len": 5,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "SLDY",
+      "desc": "Shelf life",
+      "len": 5,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "REDY",
+      "desc": "Reinspection time",
+      "len": 5,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "SAEL",
+      "desc": "Sales time",
+      "len": 5,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "LEAQ",
+      "desc": "Quarantine lead time",
+      "len": 3,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "SCHT",
+      "desc": "Scheduled reclassification allowed",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "STCW",
+      "desc": "Catch weight approved on hand balance",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "RJCW",
+      "desc": "Catch weight rejected on hand balance",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "QUCW",
+      "desc": "Catch weight for inspection on hand bal",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "IPLA",
+      "desc": "Inventory planned",
+      "len": 2,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "BBTM",
+      "desc": "Best before time",
+      "len": 5,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "FSSQ",
+      "desc": "Frozen safety stock",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "RNRI",
+      "desc": "Returnable / non returnable indicator",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "RMSG",
+      "desc": "Returnable message",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "SSRE",
+      "desc": "SS reason code",
+      "len": 5,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "ISEG",
+      "desc": "Inventory segment",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "SALM",
+      "desc": "Secondary allocation method",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "AVIQ",
+      "desc": "Average issue quantity",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "MISQ",
+      "desc": "Minimum safety stock",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "SCPO",
+      "desc": "Supply chain policy",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "AGDY",
+      "desc": "Aging days",
+      "len": 5,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "AGHO",
+      "desc": "Aging hours",
+      "len": 4,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "AGMI",
+      "desc": "Aging minutes",
+      "len": 2,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "POTE",
+      "desc": "Expiry date table",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "PDLN",
+      "desc": "Product line",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "FUBA",
+      "desc": "Full balance ID control",
+      "len": 1,
+      "type": "number",
+      "required": false
+    }
+  ],
+  "cross_checks": [
+    "parent_exists:MMS200_Fac.FACI+ITNO"
+  ]
+}

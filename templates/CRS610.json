@@ -1,0 +1,312 @@
+{
+  "entity": "Customer",
+  "mi_program": "CRS610MI",
+  "transaction": "Add",
+  "keys": [
+    "CONO",
+    "CUNO"
+  ],
+  "source_doc": "CRS610MI \u2014 API Reference.md",
+  "field_count": 42,
+  "fields": [
+    {
+      "name": "CUTM",
+      "desc": "Customer template",
+      "len": 10,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "CUNM",
+      "desc": "Customer name",
+      "len": 36,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "CUA1",
+      "desc": "Customer address 1",
+      "len": 36,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "CONO",
+      "desc": "Company",
+      "len": 3,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "DIVI",
+      "desc": "Division",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "LNCD",
+      "desc": "Language",
+      "len": 2,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CUNO",
+      "desc": "Customer number",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CUA2",
+      "desc": "Customer address 2",
+      "len": 36,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CUA3",
+      "desc": "Customer address 3",
+      "len": 36,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CUA4",
+      "desc": "Customer address 4",
+      "len": 36,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "PONO",
+      "desc": "Postal code",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "PHNO",
+      "desc": "Telephone number 1",
+      "len": 16,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "PHN2",
+      "desc": "Telephone number 2",
+      "len": 16,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "TFNO",
+      "desc": "Facsimile number",
+      "len": 16,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CUTP",
+      "desc": "Customer type",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "ALCU",
+      "desc": "Search key",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "YREF",
+      "desc": "Your reference 1",
+      "len": 30,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "YRE2",
+      "desc": "Your reference 2",
+      "len": 30,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "MAIL",
+      "desc": "E-mail address",
+      "len": 50,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CSCD",
+      "desc": "Country code",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "ECAR",
+      "desc": "Area/state",
+      "len": 2,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CFC1",
+      "desc": "free field 1",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CFC2",
+      "desc": "Free field 2",
+      "len": 15,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "CFC3",
+      "desc": "Free field 3",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CFC4",
+      "desc": "Free field 4",
+      "len": 5,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CFC5",
+      "desc": "Free field 5",
+      "len": 1,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CFC6",
+      "desc": "Free field 6",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CFC7",
+      "desc": "Free field 7",
+      "len": 15,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "CFC8",
+      "desc": "Free field 8",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CFC9",
+      "desc": "Free field 9",
+      "len": 5,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CFC0",
+      "desc": "Free field 10",
+      "len": 1,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CESA",
+      "desc": "SMS id",
+      "len": 32,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "STAT",
+      "desc": "Customer status",
+      "len": 2,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "PWMT",
+      "desc": "Password",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "IVGP",
+      "desc": "Invoice group",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "TOWN",
+      "desc": "City",
+      "len": 20,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CUSU",
+      "desc": "Our supplier number at customer",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "FRCO",
+      "desc": "County ID",
+      "len": 7,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "EDES",
+      "desc": "Place",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "EALO",
+      "desc": "EAN location code",
+      "len": 13,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "RASN",
+      "desc": "Rail station",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "SPLE",
+      "desc": "Standard point location code",
+      "len": 10,
+      "type": "string",
+      "required": false
+    }
+  ],
+  "autonumber": true,
+  "legacy_map": {
+    "legacy_CUNO": "YREF",
+    "ALCU": "YREF[:10]"
+  }
+}

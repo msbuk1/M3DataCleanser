@@ -1,0 +1,14 @@
+# local settings hold secrets and recent-file state
+.settings.json
+
+# python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+
+# exports produced next to source files
+M3_READY_*.csv
+ERRORS_*.xlsx
+MAP_*.json
+RECIPE_*.json

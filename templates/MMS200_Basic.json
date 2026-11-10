@@ -1,0 +1,755 @@
+{
+  "entity": "ItemBasic",
+  "mi_program": "MMS200MI",
+  "transaction": "AddItmBasic",
+  "keys": [
+    "CONO",
+    "ITNO"
+  ],
+  "source_doc": "MMS200MI \u2014 API Reference.md",
+  "field_count": 106,
+  "fields": [
+    {
+      "name": "STAT",
+      "desc": "Status",
+      "len": 2,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "ITNO",
+      "desc": "Item number",
+      "len": 15,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "ITDS",
+      "desc": "Name",
+      "len": 60,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "RESP",
+      "desc": "Responsible",
+      "len": 10,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "UNMS",
+      "desc": "Basic unit of measure",
+      "len": 3,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "ITTY",
+      "desc": "Item type",
+      "len": 3,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "MABU",
+      "desc": "Make/buy code",
+      "len": 1,
+      "type": "number",
+      "required": true
+    },
+    {
+      "name": "PRVG",
+      "desc": "Commission group",
+      "len": 2,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "CONO",
+      "desc": "Company",
+      "len": 3,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "FUDS",
+      "desc": "Description 2",
+      "len": 120,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "DWNO",
+      "desc": "Drawing number",
+      "len": 20,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "ITGR",
+      "desc": "Item group",
+      "len": 8,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "ITCL",
+      "desc": "Product group",
+      "len": 5,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "BUAR",
+      "desc": "Business area",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "TPCD",
+      "desc": "Item category",
+      "len": 2,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "CHCD",
+      "desc": "Configuration code",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "STCD",
+      "desc": "Inventory accounting",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "BACD",
+      "desc": "Lot numbering method",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "VOL3",
+      "desc": "Volume",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "NEWE",
+      "desc": "Net weight",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "GRWE",
+      "desc": "Gross weight",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "BYPR",
+      "desc": "By/co-product code",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "WAPC",
+      "desc": "Normal waste percentage",
+      "len": 7,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "QACD",
+      "desc": "Inspection code",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "EPCD",
+      "desc": "Yield calculation",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "POCY",
+      "desc": "Normal potency",
+      "len": 7,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "ACTI",
+      "desc": "Active or catch weight item",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "HIE1",
+      "desc": "Hierachy level 1",
+      "len": 15,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "HIE2",
+      "desc": "Hierachy level 2",
+      "len": 15,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "HIE3",
+      "desc": "Hierachy level 3",
+      "len": 15,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "HIE4",
+      "desc": "Hierachy level 4",
+      "len": 15,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "HIE5",
+      "desc": "Hierachy level 5",
+      "len": 15,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "GRP1",
+      "desc": "Search group 1",
+      "len": 15,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "GRP2",
+      "desc": "Search group 2",
+      "len": 15,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "GRP3",
+      "desc": "Search group 3",
+      "len": 15,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "GRP4",
+      "desc": "Search group 4",
+      "len": 15,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "GRP5",
+      "desc": "Search group 5",
+      "len": 15,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CFI1",
+      "desc": "User-defined field 1 - item",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CFI2",
+      "desc": "User-defined field 2 - item",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "CFI3",
+      "desc": "User-defined field 3 - item",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CFI4",
+      "desc": "User-defined field 4 - item",
+      "len": 5,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CFI5",
+      "desc": "User-defined field 5 - item",
+      "len": 1,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "TXID",
+      "desc": "Text identity",
+      "len": 13,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "ECMA",
+      "desc": "ECO managed",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "PRGP",
+      "desc": "Procurement group",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "INDI",
+      "desc": "Lot control method",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "PUUN",
+      "desc": "Purchase order U/M",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "ALUC",
+      "desc": "Alternate U/M in use",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "IEAA",
+      "desc": "Item exists as alias identity",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "EXPD",
+      "desc": "Expiration date method",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "GRMT",
+      "desc": "Goods receiving method",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "HAZI",
+      "desc": "Danger indicator",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "SALE",
+      "desc": "Sales item",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "TAXC",
+      "desc": "Tax code customer/address",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "ATMO",
+      "desc": "Attribute model",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "ATMN",
+      "desc": "Attribute managed",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "TPLI",
+      "desc": "Template item number",
+      "len": 15,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "FCU1",
+      "desc": "Estimated consumption free capacity unit",
+      "len": 13,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "ALUN",
+      "desc": "Alternate U/M",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "IACP",
+      "desc": "Attribute-controlled item",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "HDPR",
+      "desc": "Main product",
+      "len": 15,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "AAD0",
+      "desc": "Extended QA used",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "AAD1",
+      "desc": "Generate txt from text template",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "CHCL",
+      "desc": "Charge calculation",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "ITRC",
+      "desc": "Individual item tracing",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "VTCP",
+      "desc": "VAT code - purchase",
+      "len": 2,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "VTCS",
+      "desc": "VAT code - sales",
+      "len": 2,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "ECVE",
+      "desc": "Revision number",
+      "len": 4,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "GRTI",
+      "desc": "Group technology class",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "DCCD",
+      "desc": "Number of decimal places",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "PDCC",
+      "desc": "Number of price decimal places",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "ACRF",
+      "desc": "User-defined accounting control object",
+      "len": 8,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "EVGR",
+      "desc": "Envirenment group",
+      "len": 2,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "GRTS",
+      "desc": "Distribution group technology",
+      "len": 5,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "ETRF",
+      "desc": "External instruction",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CAWP",
+      "desc": "Catch weight mode",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "CWUN",
+      "desc": "Catch weight unit of measure",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CPUN",
+      "desc": "Standard cost price unit of measure",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "MOTP",
+      "desc": "Model/site",
+      "len": 15,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "ACMC",
+      "desc": "Compatibility code",
+      "len": 15,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "ITRU",
+      "desc": "Included in territorial roll-up",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "TECR",
+      "desc": "Core terms",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "EXCA",
+      "desc": "Exchangeable",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "ACCG",
+      "desc": "Acceptance group",
+      "len": 8,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CCCM",
+      "desc": "Costing model - core charge",
+      "len": 6,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CCI1",
+      "desc": "Core charge item number",
+      "len": 15,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CRI1",
+      "desc": "Core remain item number",
+      "len": 15,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "HVMT",
+      "desc": "Harvest Method",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "ITNE",
+      "desc": "Extended item number",
+      "len": 40,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "SPGV",
+      "desc": "Specific gravity",
+      "len": 11,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "AUTC",
+      "desc": "Issue message",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "RIDE",
+      "desc": "Reference identity",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "RIDC",
+      "desc": "Reference identity code",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "RNRI",
+      "desc": "Returnable / non returnable indicator",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "SAFC",
+      "desc": "Suppliers ABC code",
+      "len": 1,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "RMSG",
+      "desc": "Returnable message",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "PDLN",
+      "desc": "Product line",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CPGR",
+      "desc": "Composition group",
+      "len": 15,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "SUME",
+      "desc": "Sublot method",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "SUMP",
+      "desc": "Sublot policy",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "QMGP",
+      "desc": "Quality group",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "SPUC",
+      "desc": "Fixed or dynamic sales price U/M",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "QIRQ",
+      "desc": "Quality inspected",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "SPIH",
+      "desc": "Inherit specs",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "SRGR",
+      "desc": "Supplier rebate generating",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "FRAG",
+      "desc": "Fragility",
+      "len": 2,
+      "type": "number",
+      "required": false
+    }
+  ]
+}

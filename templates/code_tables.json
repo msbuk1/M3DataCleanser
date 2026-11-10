@@ -1,0 +1,29 @@
+{
+  "CONO": "001",
+  "DIVI": "001",
+  "FACI": ["100", "110"],
+  "WHLO": ["101", "102"],
+  "UNMS": ["PCS", "KG", "M", "L", "BOX"],
+  "CSCD": ["SE", "GB", "DE", "US", "NL"],
+  "CUCD": ["SEK", "GBP", "EUR", "USD"],
+  "defaults_MMS200_Basic": {
+    "STAT": "20",
+    "RESP": "MIG",
+    "MABU": 1,
+    "PRVG": "01"
+  },
+  "defaults_MMS200_Whs": {
+    "STAT": "20",
+    "ALMT": 1,
+    "STMT": 1,
+    "SPMT": 1,
+    "STRL": 1,
+    "PLCD": "01",
+    "ABCD": "A",
+    "ABFC": "A",
+    "ACOC": "A",
+    "PUIT": 1,
+    "ORTY": "P01",
+    "CPCD": "001"
+  }
+}

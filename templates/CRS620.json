@@ -1,0 +1,734 @@
+{
+  "entity": "Supplier",
+  "mi_program": "CRS620MI",
+  "transaction": "AddSupplier",
+  "keys": [
+    "CONO",
+    "SUNO"
+  ],
+  "source_doc": "CRS620MI \u2014 API Reference.md",
+  "field_count": 103,
+  "fields": [
+    {
+      "name": "SUNO",
+      "desc": "Supplier number",
+      "len": 10,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "SUNM",
+      "desc": "Supplier name",
+      "len": 36,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "SUTY",
+      "desc": "Supplier type",
+      "len": 1,
+      "type": "number",
+      "required": true
+    },
+    {
+      "name": "CSCD",
+      "desc": "Country",
+      "len": 3,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "DTFM",
+      "desc": "Date format",
+      "len": 3,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "ORTY",
+      "desc": "Order type",
+      "len": 3,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "DT4T",
+      "desc": "Date type",
+      "len": 1,
+      "type": "number",
+      "required": true
+    },
+    {
+      "name": "DTCD",
+      "desc": "Date code",
+      "len": 1,
+      "type": "number",
+      "required": true
+    },
+    {
+      "name": "CUCD",
+      "desc": "Currency",
+      "len": 3,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "CRTP",
+      "desc": "Exchange rate type",
+      "len": 2,
+      "type": "number",
+      "required": true
+    },
+    {
+      "name": "ATPR",
+      "desc": "Attribute pricing rule",
+      "len": 1,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "ALSU",
+      "desc": "Search key",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "ECAR",
+      "desc": "State",
+      "len": 2,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "LNCD",
+      "desc": "Language",
+      "len": 2,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "MEPF",
+      "desc": "Media profile",
+      "len": 2,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "HAFE",
+      "desc": "Harbor or airport",
+      "len": 6,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "SUCL",
+      "desc": "Supplier group",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "QUCL",
+      "desc": "Quality class",
+      "len": 2,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "TEDL",
+      "desc": "Delivery terms",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "MODL",
+      "desc": "Delivery method",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "TEAF",
+      "desc": "Freight terms",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "TEPA",
+      "desc": "Packaging terms",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "VTCD",
+      "desc": "VAT code",
+      "len": 2,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "TXAP",
+      "desc": "Tax applicable",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "TAXC",
+      "desc": "Tax code customer/address",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "TEPY",
+      "desc": "Payment terms",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "PYME",
+      "desc": "Payment method-accounts payable",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "ACRF",
+      "desc": "User-defined accounting control object",
+      "len": 8,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "PHNO",
+      "desc": "Telephone number 1",
+      "len": 16,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "PHN2",
+      "desc": "Telephone number 2",
+      "len": 16,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "TFNO",
+      "desc": "Facsimile transmission number",
+      "len": 16,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "TLNO",
+      "desc": "Telex number",
+      "len": 16,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CORG",
+      "desc": "Organization number 1",
+      "len": 11,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "COR2",
+      "desc": "Organization number 2",
+      "len": 11,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "VRNO",
+      "desc": "VAT registration number",
+      "len": 16,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "SUCO",
+      "desc": "Supplier number within group",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "DESV",
+      "desc": "Alternate lang for option description",
+      "len": 2,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "FWSC",
+      "desc": "Forwarders SCAC code",
+      "len": 4,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "SUAL",
+      "desc": "Supplier alternate identity",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "EDIT",
+      "desc": "Date editing",
+      "len": 1,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "SUCM",
+      "desc": "Supplier computer communication address",
+      "len": 20,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "PODA",
+      "desc": "Transmission leadtime - supplier",
+      "len": 3,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "BUYE",
+      "desc": "Buyer",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "RESP",
+      "desc": "Authorized",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "AGNT",
+      "desc": "Agent",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "ABSK",
+      "desc": "ABC class - supplier",
+      "len": 1,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "ABSM",
+      "desc": "ABC method - supplier",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "PWMT",
+      "desc": "PIN code",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "DCSM",
+      "desc": "Discount calculation method",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "FUSC",
+      "desc": "Monitoring activity list",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "SPFC",
+      "desc": "Monitoring class",
+      "len": 2,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "COBI",
+      "desc": "Group of companies",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "SCNO",
+      "desc": "Supplier customer number",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "SUGR",
+      "desc": "Statistical supplier",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "SHST",
+      "desc": "Shipment table",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "POOT",
+      "desc": "Pointof time table",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "OUCN",
+      "desc": "Our customer number at supplier",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "TINO",
+      "desc": "TaxID for supplier",
+      "len": 15,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "PRSU",
+      "desc": "Payee",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "SERS",
+      "desc": "Servicecode",
+      "len": 2,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "SBPE",
+      "desc": "Self-billing permitted",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "PACD",
+      "desc": "Payment priority",
+      "len": 1,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "PTDY",
+      "desc": "Tolerance-payment",
+      "len": 2,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "SUST",
+      "desc": "Supplier statistics",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "DTDY",
+      "desc": "Tolerance - delivery date",
+      "len": 2,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "TECD",
+      "desc": "Cash discount term",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "REGR",
+      "desc": "Invoice accounting template",
+      "len": 3,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "SUSY",
+      "desc": "Number of years of statistics",
+      "len": 2,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "SHAC",
+      "desc": "Shipment advice",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "AVCD",
+      "desc": "Activity code",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "TAME",
+      "desc": "Taxwithholding method",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "TDCD",
+      "desc": "Trade code",
+      "len": 4,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "IAPT",
+      "desc": "Automatic invoice approval code",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "IAPC",
+      "desc": "Invoice approval condition 1",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "IAPE",
+      "desc": "Invoice approval condition 2",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "IAPF",
+      "desc": "Invoice approval condition 3",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "CFI1",
+      "desc": "User-defined field1-supplier",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CFI2",
+      "desc": "User-defined field2-supplier",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "CFI3",
+      "desc": "User-defined field3-supplier",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CFI4",
+      "desc": "User-defined field4-supplier",
+      "len": 5,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CFI5",
+      "desc": "User-defined field5-supplier",
+      "len": 1,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CFI6",
+      "desc": "User-defined field1-purchase/financial",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CFI7",
+      "desc": "User-defined field2-purchase/financial",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "CFI8",
+      "desc": "User-defined field3-purchase/financial",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CFI9",
+      "desc": "User-defined field4-purchase/financial",
+      "len": 5,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CF10",
+      "desc": "User-defined field5-purchase/financial",
+      "len": 1,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "STAT",
+      "desc": "Status",
+      "len": 2,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "PPIN",
+      "desc": "Print packing instruction",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "CGRP",
+      "desc": "Consolidation group",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "RASN",
+      "desc": "Rail station",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "GEOC",
+      "desc": "Geographical code",
+      "len": 9,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "PPLV",
+      "desc": "Level of purchase planning",
+      "len": 2,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "CINP",
+      "desc": "Claim invoice permitted",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "SCIS",
+      "desc": "Rebate claim invoice setting ID",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "TXIN",
+      "desc": "Tax included",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "ALCS",
+      "desc": "Consign agremnt",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "IFAC",
+      "desc": "Internal sales facility",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "SUWH",
+      "desc": "Supplying warehouse",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "AUCD",
+      "desc": "Disable auto confirm - internal sales",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "SRAM",
+      "desc": "Supplier rebate agreement model",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "AUTV",
+      "desc": "Auto verified by user",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "SCIP",
+      "desc": "Supplier rebate claim invoice permitted",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "SCIR",
+      "desc": "Claim inv setting ID - sup reb on purch",
+      "len": 3,
+      "type": "string",
+      "required": false
+    }
+  ]
+}

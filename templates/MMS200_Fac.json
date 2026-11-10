@@ -1,0 +1,479 @@
+{
+  "entity": "ItemFacility",
+  "mi_program": "MMS200MI",
+  "transaction": "AddItmFac",
+  "keys": [
+    "CONO",
+    "FACI",
+    "ITNO"
+  ],
+  "source_doc": "MMS200MI \u2014 Item Facility.md",
+  "field_count": 66,
+  "fields": [
+    {
+      "name": "FACI",
+      "desc": "Facility",
+      "len": 3,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "ITNO",
+      "desc": "Item number",
+      "len": 15,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "CONO",
+      "desc": "Company",
+      "len": 3,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "LEA4",
+      "desc": "Administrative lead time",
+      "len": 3,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "CSNO",
+      "desc": "Customs statistical number",
+      "len": 16,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "SPFA",
+      "desc": "Conversion factor supplementary U/M",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "ORCO",
+      "desc": "Country of origin",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "APPR",
+      "desc": "Average cost",
+      "len": 19,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "UCOS",
+      "desc": "Cost price",
+      "len": 19,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "SOCO",
+      "desc": "Ordering cost",
+      "len": 19,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "EXPC",
+      "desc": "Yield percentage",
+      "len": 7,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "BQTY",
+      "desc": "Batch quantity",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "BQTM",
+      "desc": "Batch quantity method",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "LLCM",
+      "desc": "Lowest level - BoM",
+      "len": 2,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "DLET",
+      "desc": "MO lead time method",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "DLEF",
+      "desc": "Dynamic lead time fence - MO",
+      "len": 3,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "DIDY",
+      "desc": "Flow order planning",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "DIDF",
+      "desc": "Flow order fence",
+      "len": 3,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "PRRA",
+      "desc": "Production rate",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "TRHC",
+      "desc": "Throughput rate of capacity/day",
+      "len": 7,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "MARC",
+      "desc": "MO reservations",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "JITF",
+      "desc": "Orderless production",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "REWH",
+      "desc": "Main warehouse",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "OPFQ",
+      "desc": "Optimal on-hand balance - facility",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "FANO",
+      "desc": "On-hand balance - facility",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "FANQ",
+      "desc": "On-hand balance for inspection -facility",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "FANR",
+      "desc": "Rejected on-hand balance - facility",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "FATM",
+      "desc": "On-hand balance method - facility",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "WCLN",
+      "desc": "Production line",
+      "len": 8,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "EDEC",
+      "desc": "Method for expiry date excess control",
+      "len": 2,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "AUGE",
+      "desc": "Automatic creation of MO",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "ECCC",
+      "desc": "Consumption code - trade stat (TST)",
+      "len": 4,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "ECAR",
+      "desc": "Area/state",
+      "len": 2,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CPRI",
+      "desc": "Customs procedure - import",
+      "len": 5,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CPRE",
+      "desc": "Customs procedure - export",
+      "len": 5,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "WSCA",
+      "desc": "Costing model - purchasing",
+      "len": 6,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "PRCM",
+      "desc": "Costing model - product costing",
+      "len": 6,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "PLAP",
+      "desc": "Planning process",
+      "len": 15,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "PLUP",
+      "desc": "Push process",
+      "len": 15,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "SCMO",
+      "desc": "Costing model - sales price",
+      "len": 6,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CPL0",
+      "desc": "Calculate price for line type 0",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "CPL1",
+      "desc": "Calculate price for line type 1",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "CPL2",
+      "desc": "Calculate price for line type 2",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "PPL0",
+      "desc": "Preliminary price for line type 0",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "PPL1",
+      "desc": "Preliminary price for line type 1",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "PPL2",
+      "desc": "Preliminary price for line type 2",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "TXID",
+      "desc": "Text identity",
+      "len": 13,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "DTID",
+      "desc": "Data identity",
+      "len": 13,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "CPDC",
+      "desc": "Costing decimal places",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "COCD",
+      "desc": "Item cost quantity",
+      "len": 5,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "EVGR",
+      "desc": "Environment group",
+      "len": 2,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "VAMT",
+      "desc": "Inventory accounting method",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "LAMA",
+      "desc": "Minimum accepted contributn margin ratio",
+      "len": 7,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "GRTI",
+      "desc": "Group technology class",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "MOLL",
+      "desc": "MO leadtime limit",
+      "len": 7,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "CRTM",
+      "desc": "Critical material",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "DICM",
+      "desc": "Costing model - distribution",
+      "len": 6,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "ACRF",
+      "desc": "User-defined accounting control object",
+      "len": 8,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "STCW",
+      "desc": "Catch weight approved on hand balance",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "RJCW",
+      "desc": "Catch weight rejected on hand balance",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "QUCW",
+      "desc": "Catch weight for inspection on hand bal",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "CAWC",
+      "desc": "Catch weight cost",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "CPUN",
+      "desc": "Standard cost price unit of measure",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "COFA",
+      "desc": "Conversion factor",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "ALTS",
+      "desc": "Alternate structures",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "SQCO",
+      "desc": "Sequencing code",
+      "len": 10,
+      "type": "string",
+      "required": false
+    }
+  ],
+  "cross_checks": [
+    "parent_exists:MMS200_Basic.ITNO"
+  ]
+}

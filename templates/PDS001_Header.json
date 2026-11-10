@@ -1,0 +1,501 @@
+{
+  "entity": "ProductStructureHead",
+  "mi_program": "PDS001MI",
+  "transaction": "Add",
+  "keys": [
+    "CONO",
+    "FACI",
+    "PRNO"
+  ],
+  "source_doc": "PDS001MI \u2014 API Reference.md",
+  "field_count": 69,
+  "fields": [
+    {
+      "name": "FACI",
+      "desc": "Facility",
+      "len": 3,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "PRNO",
+      "desc": "Product number",
+      "len": 15,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "CONO",
+      "desc": "Company Number",
+      "len": 3,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "STRT",
+      "desc": "Product structure type",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "STAT",
+      "desc": "Status",
+      "len": 2,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "RESP",
+      "desc": "Responsible",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "PRTX",
+      "desc": "Product text",
+      "len": 30,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "DWNO",
+      "desc": "Drawing number",
+      "len": 20,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "SCOM",
+      "desc": "Structure complexity",
+      "len": 3,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "ECVE",
+      "desc": "Revision number",
+      "len": 4,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "ECMA",
+      "desc": "ECO managed",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "ECON",
+      "desc": "Engineering change order number",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "FDAT",
+      "desc": "From date",
+      "len": 8,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "ECEX",
+      "desc": "Change type",
+      "len": 1,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "PFTM",
+      "desc": "Planning time fence",
+      "len": 3,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "UNMU",
+      "desc": "Order multiple",
+      "len": 11,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "LEAA",
+      "desc": "Leadtime 5 production time all levels",
+      "len": 5,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "EOQT",
+      "desc": "Order quantity",
+      "len": 11,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "EOQM",
+      "desc": "Order policy",
+      "len": 2,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "LEAL",
+      "desc": "Lead time this level",
+      "len": 5,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "UNMS",
+      "desc": "Basic unit of measure",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "AOPL",
+      "desc": "Alternate routings",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "SAOI",
+      "desc": "Standard routing",
+      "len": 2,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "TX15",
+      "desc": "Name",
+      "len": 15,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "DCON",
+      "desc": "Dynamic configurator",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "ASPC",
+      "desc": "Cumulative scrap percentage",
+      "len": 5,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "BACO",
+      "desc": "Batch recalculation",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "EXPC",
+      "desc": "Yield percentage",
+      "len": 5,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "TEXQ",
+      "desc": "Batch quantity",
+      "len": 17,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "BAQT",
+      "desc": "Yield quantity",
+      "len": 11,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "SDTB",
+      "desc": "Same date for batches",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "PRIB",
+      "desc": "Batch production",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "NUC1",
+      "desc": "Number of put-away cards",
+      "len": 2,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "NUC2",
+      "desc": "Number of material requisitions",
+      "len": 2,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "NUC3",
+      "desc": "Number of labor tickets",
+      "len": 2,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "NUC4",
+      "desc": "Number of shop travelers",
+      "len": 2,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "NUC5",
+      "desc": "Number of routing cards",
+      "len": 2,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "NUC6",
+      "desc": "Number of picking lists",
+      "len": 2,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "NUC7",
+      "desc": "Number of design documents",
+      "len": 2,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "NUMA",
+      "desc": "Number of components",
+      "len": 5,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "NUBD",
+      "desc": "Number of explosion items",
+      "len": 5,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "NUOP",
+      "desc": "Number of operations",
+      "len": 5,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "NUPH",
+      "desc": "Number of phantom items",
+      "len": 5,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "NUSC",
+      "desc": "Number of subcontract operations",
+      "len": 5,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "NUEX",
+      "desc": "Number of yield components",
+      "len": 5,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "LEVL",
+      "desc": "Lowest level",
+      "len": 2,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "FSCD",
+      "desc": "Kit control",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "UPCO",
+      "desc": "Full cost summation",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "PSET",
+      "desc": "Pricing method",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "SRCD",
+      "desc": "Reservation level",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "SCCD",
+      "desc": "Statistics level",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "KPCD",
+      "desc": "Kit printout",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "PULN",
+      "desc": "Pull-up control - nondelayed orders",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "PULD",
+      "desc": "Pull-up control - delayed orders",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "SDAT",
+      "desc": "Clock date",
+      "len": 8,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "STTE",
+      "desc": "Clock time",
+      "len": 6,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "NUC8",
+      "desc": "Number of lot cards",
+      "len": 2,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "SKTS",
+      "desc": "Suppress Kit Screen",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "AADP",
+      "desc": "Add products - not in item master",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "PSCL",
+      "desc": "Product structure class",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "TXID",
+      "desc": "Text identity",
+      "len": 13,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "PCBO",
+      "desc": "Percentage BOM",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "PPMG",
+      "desc": "Production lot controlled/op exist",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "KPPO",
+      "desc": "Kit printout PO",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "VRNF",
+      "desc": "Version managed",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "MNPL",
+      "desc": "Maintained by external system",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "AGAP",
+      "desc": "Allow date gap",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "AGBF",
+      "desc": "Aggregated backflush",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "BJNO",
+      "desc": "Job number",
+      "len": 18,
+      "type": "string",
+      "required": false
+    }
+  ],
+  "cross_checks": [
+    "parent_exists:MMS200_Basic.ITNO=PRNO"
+  ],
+  "note": "Need AddMatl doc for component lines (MTNO, MFSEQ, QTY)"
+}
