@@ -9,10 +9,12 @@ import pandas as pd
 import pathlib
 
 from app.core.io import load_table
-from app.core.validate import load_template, load_codes, validate_df
+from app.core.issues import Issues, Kind
+from app.core.validate import load_template, load_codes, prepare, check
 from app.core.profile import profile_df
 from app.core.mapping import suggest_mapping, apply_mapping, save_mapping, load_mapping
 from app.core.transforms import REGISTRY, apply_recipe
+from app.core.score import cleanliness_score
 
 
 def apply_theme(app, mode: str):
@@ -79,6 +81,8 @@ class MainWindow(QMainWindow):
         self.resize(1200, 780)
         self.raw: pd.DataFrame | None = None
         self.cleaned: pd.DataFrame | None = None
+        self.clean: pd.DataFrame | None = None
+        self.issues: Issues | None = None
         self.mapping: dict = {}
         self.recipe: list[dict] = []
 
@@ -214,7 +218,20 @@ class MainWindow(QMainWindow):
         ml.addWidget(self.map_info)
         ml.addWidget(self.t_map, 1)
         self.tabs.addTab(mapp, "Mapping")
-        self.tabs.addTab(self.v_errors, "Validation")
+        val = QWidget()
+        vl = QVBoxLayout(val)
+        vbar = QHBoxLayout()
+        vbar.addWidget(QLabel("Severity"))
+        self.sev_filter = QComboBox()
+        self.sev_filter.addItems(["all", "error", "warn", "note"])
+        self.sev_filter.currentTextChanged.connect(self.render_issues)
+        vbar.addWidget(self.sev_filter)
+        vbar.addStretch(1)
+        self.issue_info = QLabel("")
+        vbar.addWidget(self.issue_info)
+        vl.addLayout(vbar)
+        vl.addWidget(self.v_errors, 1)
+        self.tabs.addTab(val, "Validation")
 
     def _autosize(self, view):
         try:
@@ -228,14 +245,19 @@ class MainWindow(QMainWindow):
         self.score_lbl.setText(f"Score: {s}% ({g}){(' — ' + label) if label else ''}")
         self.score_lbl.setStyleSheet(f"font-weight: bold; color: {color};")
         d = score.get("details", {})
-        self.score_lbl.setToolTip(f"missing/placeholder: {d.get('missing',0)} | inconsistent: {d.get('inconsistent',0)} | invalid: {d.get('invalid_email',0)+d.get('mi_errors',0)}")
+        self.score_lbl.setToolTip(
+            f"missing/placeholder: {d.get('missing',0)} | inconsistent: {d.get('inconsistent',0)} | "
+            f"errors: {d.get('mi_errors',0)} (invalid email {d.get('invalid_email',0)}, schema {d.get('schema_errors',0)})"
+        )
 
-    def _score_for(self, df, errors=None, label=""):
-        from app.core.score import cleanliness_score
-        sc = cleanliness_score(df, errors, label)
+    def _score_for(self, df, issues: Issues | None = None, label=""):
+        sc = cleanliness_score(df, issues, label)
         self._set_score(sc, label)
         d = sc.get("details", {})
-        self.status.setText(f"{self.status.text()} | missing {d.get('missing',0)}, inconsistent {d.get('inconsistent',0)}, invalid {d.get('invalid_email',0)+d.get('mi_errors',0)}")
+        self.status.setText(
+            f"{self.status.text()} | missing {d.get('missing',0)}, inconsistent {d.get('inconsistent',0)}, "
+            f"errors {d.get('mi_errors',0)}"
+        )
         return sc
 
     def _recent_paths(self) -> list[str]:
@@ -284,8 +306,11 @@ class MainWindow(QMainWindow):
         self._push_recent(path)
         self.raw = load_table(path)
         self.cleaned = None
+        self.clean = None
+        self.issues = None
         self.recipe = []
         self.c_list.clear()
+        self.render_issues()
         self.v_preview.setModel(DFModel(self.raw.head(500)))
         self._autosize(self.v_preview)
         prof = profile_df(self.raw)
@@ -488,7 +513,7 @@ class MainWindow(QMainWindow):
         self.cleaned = out
         self.c_preview.setModel(DFModel(out.head(500)))
         self._autosize(self.c_preview)
-        skipped = int((iss["mode"] == "SKIPPED").sum()) if len(iss) and "mode" in iss.columns else 0
+        skipped = iss.count(kind=Kind.SKIPPED)
         self.status.setText(f"Recipe {len(self.recipe)} steps -> {len(out)} rows, {len(iss)} notes ({skipped} skipped). Re-edit + Apply as needed.")
         self._score_for(out, iss, "cleansed")
         # refresh mapping cols
@@ -629,6 +654,31 @@ class MainWindow(QMainWindow):
                 self.mapping = loaded
             self.render_map()
 
+    def render_issues(self):
+        columns = ["row", "severity", "stage", "field", "kind", "value"]
+        items = list(self.issues) if self.issues is not None else []
+        chosen = self.sev_filter.currentText()
+        if chosen != "all":
+            items = [it for it in items if it.severity.value == chosen]
+        frame = pd.DataFrame(
+            [
+                {
+                    "row": "" if it.row is None else it.row,
+                    "severity": it.severity.value,
+                    "stage": it.stage,
+                    "field": it.field,
+                    "kind": it.kind.value,
+                    "value": it.value,
+                }
+                for it in items
+            ],
+            columns=columns,
+        )
+        self.v_errors.setModel(DFModel(frame.head(1000)))
+        self._autosize(self.v_errors)
+        summary = self.issues.summary() if self.issues is not None else {"error": 0, "warn": 0, "note": 0}
+        self.issue_info.setText(f"error {summary['error']} · warn {summary['warn']} · note {summary['note']}")
+
     def run_validate(self):
         df = self.working_df()
         if df is None:
@@ -640,22 +690,22 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Empty mapping", "Map at least one column to an M3 field.")
             return
         tpl = load_template(self.tpl.currentText())
-        self.clean, self.errors = validate_df(mapped, tpl, load_codes())
-        import pandas as pd
-        self.v_errors.setModel(DFModel(pd.DataFrame(self.errors, columns=["row", "field", "issue", "value"]).head(1000)))
-        self._autosize(self.v_errors)
-        self.status.setText(f"Mapped {len(mapped.columns)} cols -> {self.tpl.currentText()}: {len(self.errors)} issues.")
-        self._score_for(mapped, self.errors, "M3-ready")
+        codes = load_codes()
+        self.clean = prepare(mapped, tpl, codes)
+        self.issues = check(self.clean, tpl, codes)
+        self.render_issues()
+        self.status.setText(f"Mapped {len(mapped.columns)} cols -> {self.tpl.currentText()}: {len(self.issues)} issues.")
+        self._score_for(mapped, self.issues, "M3-ready")
         self.tabs.setCurrentIndex(4)
 
     def export(self):
-        if not hasattr(self, "clean"):
+        if self.clean is None or self.issues is None:
             QMessageBox.warning(self, "No validation", "Run Validate first.")
             return
-        import pandas as pd, json
+        import json
         out = pathlib.Path(self.path)
         self.clean.to_csv(out.parent / f"M3_READY_{out.stem}.csv", index=False)
-        pd.DataFrame(self.errors, columns=["row", "field", "issue", "value"]).to_excel(out.parent / f"ERRORS_{out.stem}.xlsx", index=False)
+        self.issues.frame(legacy=True).to_excel(out.parent / f"ERRORS_{out.stem}.xlsx", index=False)
         save_mapping(str(out.parent / f"MAP_{out.stem}.json"), self.mapping)
         pathlib.Path(out.parent / f"RECIPE_{out.stem}.json").write_text(json.dumps({"version": 1, "steps": self.recipe}, indent=2))
         QMessageBox.information(self, "Exported", "Wrote M3_READY + ERRORS + MAP + RECIPE next to source file.")

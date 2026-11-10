@@ -1,11 +1,20 @@
 import pandas as pd
 
 from app.core.io import SRC_ROW
-from app.core.transforms import op_change_case, op_drop_duplicates, op_trim
+from app.core.issues import Kind
+from app.core.transforms import (
+    REGISTRY,
+    apply_recipe,
+    op_change_case,
+    op_drop_duplicates,
+    op_map_codes,
+    op_trim,
+)
 
 
-def frame(values, index=(0, 1, 2, 3)):
-    return pd.DataFrame({"ITNO": values}, index=pd.Index(list(index), name=SRC_ROW))
+def frame(values, index=None):
+    labels = list(range(len(values))) if index is None else list(index)
+    return pd.DataFrame({"ITNO": values}, index=pd.Index(labels, name=SRC_ROW))
 
 
 def test_ops_preserve_the_source_row_identity():
@@ -32,4 +41,70 @@ def test_ops_still_align_after_a_dedupe():
     out, issues = op_change_case(deduped, "ITNO", case="lower")
 
     assert list(out.index) == [10, 11, 13]
-    assert list(issues["row"]) == [10, 11, 13]
+    assert [it.row for it in issues] == [10, 11, 13]
+
+
+def test_trim_reports_a_note_with_both_values():
+    out, issues = op_trim(frame([" a ", "b"]), "ITNO")
+
+    assert out["ITNO"].tolist() == ["a", "b"]
+    assert len(issues) == 1
+    note = issues[0]
+    assert (note.kind, note.severity.value, note.row) == (Kind.CHANGED, "note", 0)
+    assert (note.before, note.after) == (" a ", "a")
+
+
+def test_map_codes_emits_the_value_validation_will_reject():
+    """Documents the FR gap that the code-vocabulary work has to close."""
+    out, issues = op_map_codes(frame(["FRANCE"]), "ITNO", domain="country")
+
+    assert out["ITNO"].tolist() == ["FR"]
+    assert issues[0].after == "FR"
+
+
+def test_dedupe_reports_row_counts_as_a_note():
+    _, issues = op_drop_duplicates(frame(["A", "A", "B"]), subset=["ITNO"])
+
+    note = issues[0]
+    assert note.kind is Kind.DEDUPED
+    assert (note.before, note.after) == ("3", "2")
+    assert note.row is None
+
+
+def test_apply_recipe_skips_bad_steps_instead_of_raising():
+    out, issues = apply_recipe(
+        frame(["A", "B"]),
+        [
+            {"op": "no_such_op", "column": "ITNO"},
+            {"op": "trim", "column": "MISSING"},
+            {"op": "trim", "column": "ITNO", "params": {"nope": 1}},
+            {"op": "change_case", "column": None, "params": {}},
+        ],
+    )
+
+    assert out["ITNO"].tolist() == ["A", "B"]
+    assert issues.count(kind=Kind.SKIPPED) == 4
+    assert all(it.severity.value == "warn" for it in issues)
+
+
+def test_apply_recipe_uses_table_op_signature():
+    out, issues = apply_recipe(
+        frame(["A", "A", "B"]),
+        [{"op": "drop_duplicates", "params": {"subset": ["ITNO"]}}],
+    )
+
+    assert out["ITNO"].tolist() == ["A", "B"]
+    assert issues.count(kind=Kind.DEDUPED) == 1
+
+
+def test_every_registry_entry_is_an_op():
+    assert set(REGISTRY) == {
+        "trim",
+        "change_case",
+        "find_replace",
+        "normalize_number",
+        "normalize_date",
+        "map_codes",
+        "fill_defaults",
+        "drop_duplicates",
+    }
