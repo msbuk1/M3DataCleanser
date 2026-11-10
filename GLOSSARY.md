@@ -5,7 +5,8 @@ starts carrying decisions.
 
 - **Issue** — one finding from any stage: a defect, a skipped step, or a change
   that was made. Recorded as a frozen `Issue` with `kind`, `severity`, `stage`,
-  `row`, `field`, `before`, `after`, `message`, `target`.
+  `row`, `field`, `before`, `after`, `message`, `target` (the catalogue name it
+  belongs to, e.g. `CRS610.json`).
 - **Kind** — what happened (`missing_column`, `mandatory_blank`, `too_long`,
   `bad_format`, `duplicate_key`, `bad_code`, `orphan`, `skipped`, `changed`,
   `deduped`). One kind per rule, so tests assert on the kind, not on prose.
@@ -26,3 +27,11 @@ starts carrying decisions.
 - **Target catalogue** — `app/core/targets.py`: `Targets(directory)` with
   `get(name)`, `list()` (load order) and `reload()`; the app uses the cached
   module-level `TARGETS`. It is the only reader of `templates/`.
+- **Cross-check** — a structured entry in a template's `cross_checks`:
+  `{parent, parent_keys, child_keys}`. Executed by the migration set, never by a
+  hardcoded function.
+- **Migration set** — `app/core/migration.py`: the targets loaded together,
+  keyed by target name. `check()` re-runs the per-target checks and then every
+  cross-check whose parent is present; a missing parent is a `skipped` warn.
+  `export(directory)` writes one `M3_READY_<target>.csv` per member and a
+  combined `ERRORS_MIGRATION.xlsx`.

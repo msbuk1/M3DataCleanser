@@ -7,13 +7,17 @@ Legacy CSV/Excel -> M3 MI-ready CSV + ERRORS Excel. Targets MMS200MI, CRS610MI, 
 pip install -r requirements.txt
 python -m app.main
 ```
-Flow: Open CSV/Excel -> pick template -> Validate -> Export.
+Flow: Open CSV/Excel -> pick template -> Validate -> Export. For a multi-file
+load, Validate then **Add to migration** for each target, then **Check
+migration** (per-target checks + parent/child orphans) and **Export migration**.
 
 Templates in `templates/` use exact MI field names/lengths. Edit `code_tables.json` per tenant (FACI/WHLO/UNMS/CSCD/CUCD + Whs defaults). Each template declares its own `order`, `defaults_key` and `code_tables`, so defaults are scoped per target: only MMS200 Basic and Whs declare one. CRS/PDS targets get no defaults — a supplier ORTY must come from the source.
 
 - Customer: autonumber CUNO, legacy no -> YREF (+ ALCU first 10)
-- Load order: MMS200 Basic -> Fac -> Whs, then CRS610/620, then PDS001
-- Orphan check: `app/core/validate.py:find_orphans`
+- Load order: MMS200 Basic -> Fac -> Whs, then CRS610/620, then PDS001 (the
+  `order` field in each template)
+- Cross-target checks: `app/core/migration.py`; each template declares its
+  `cross_checks` as `{parent, parent_keys, child_keys}`
 
 ## Dev
 ```

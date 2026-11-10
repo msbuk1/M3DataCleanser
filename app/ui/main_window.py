@@ -220,12 +220,43 @@ class MainWindow(QMainWindow):
         self.sev_filter.addItems(["all", "error", "warn", "note"])
         self.sev_filter.currentTextChanged.connect(self.render_issues)
         vbar.addWidget(self.sev_filter)
+        b_add = QPushButton("Add to migration")
+        b_add.clicked.connect(self.add_to_migration)
+        vbar.addWidget(b_add)
         vbar.addStretch(1)
         self.issue_info = QLabel("")
         vbar.addWidget(self.issue_info)
         vl.addLayout(vbar)
         vl.addWidget(self.v_errors, 1)
         self.tabs.addTab(val, "Validation")
+
+        # --- Migration tab: the targets loaded together, in load order ---
+        mig = QWidget()
+        ml = QVBoxLayout(mig)
+        mrow = QHBoxLayout()
+        for label, slot in (
+            ("Check migration", self.check_migration),
+            ("Export migration", self.export_migration),
+            ("Remove", self.remove_member),
+            ("Clear", self.clear_migration),
+        ):
+            b = QPushButton(label)
+            b.clicked.connect(slot)
+            mrow.addWidget(b)
+        mrow.addStretch(1)
+        self.migration_info = QLabel("")
+        mrow.addWidget(self.migration_info)
+        ml.addLayout(mrow)
+        self.v_members = QTableView()
+        self.v_migration_issues = QTableView()
+        for view in (self.v_members, self.v_migration_issues):
+            view.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+            view.horizontalHeader().setStretchLastSection(True)
+        ml.addWidget(self.v_members, 1)
+        ml.addWidget(QLabel("Migration issues (includes cross-target checks)"))
+        ml.addWidget(self.v_migration_issues, 2)
+        self.tabs.addTab(mig, "Migration")
+        self.refresh_migration()
 
     def _autosize(self, view):
         try:
@@ -646,16 +677,14 @@ class MainWindow(QMainWindow):
                 self.mapping = loaded
             self.render_map()
 
-    def render_issues(self):
-        columns = ["row", "severity", "stage", "field", "kind", "value"]
-        items = list(self.issues) if self.issues is not None else []
-        chosen = self.sev_filter.currentText()
-        if chosen != "all":
-            items = [it for it in items if it.severity.value == chosen]
-        frame = pd.DataFrame(
+    def _issues_frame(self, issues, severity="all", with_target=False):
+        columns = ["row"] + (["target"] if with_target else []) + ["severity", "stage", "field", "kind", "value"]
+        items = [it for it in issues if severity == "all" or it.severity.value == severity]
+        return pd.DataFrame(
             [
                 {
                     "row": "" if it.row is None else it.row,
+                    "target": it.target,
                     "severity": it.severity.value,
                     "stage": it.stage,
                     "field": it.field,
@@ -666,10 +695,87 @@ class MainWindow(QMainWindow):
             ],
             columns=columns,
         )
+
+    def render_issues(self):
+        items = self.issues if self.issues is not None else []
+        frame = self._issues_frame(items, self.sev_filter.currentText())
         self.v_errors.setModel(DFModel(frame.head(1000)))
         self._autosize(self.v_errors)
         summary = self.issues.summary() if self.issues is not None else {"error": 0, "warn": 0, "note": 0}
         self.issue_info.setText(f"error {summary['error']} · warn {summary['warn']} · note {summary['note']}")
+
+    def refresh_migration(self, issues=None):
+        checked = issues if issues is not None else self.migration.check()
+        counts = {}
+        for it in checked:
+            bucket = counts.setdefault(it.target, {"error": 0, "warn": 0, "note": 0})
+            bucket[it.severity.value] += 1
+        rows = []
+        for name in self.migration.load_order():
+            target = self.migration.target(name)
+            c = counts.get(name, {"error": 0, "warn": 0, "note": 0})
+            rows.append({
+                "order": target.order,
+                "target": name,
+                "rows": len(self.migration.frame(name)),
+                "error": c["error"],
+                "warn": c["warn"],
+                "note": c["note"],
+            })
+        self._member_names = [row["target"] for row in rows]
+        members = pd.DataFrame(rows, columns=["order", "target", "rows", "error", "warn", "note"])
+        self.v_members.setModel(DFModel(members))
+        self._autosize(self.v_members)
+        self.v_migration_issues.setModel(DFModel(self._issues_frame(checked, with_target=True).head(2000)))
+        self._autosize(self.v_migration_issues)
+        summary = checked.summary()
+        self.migration_info.setText(
+            f"{len(rows)} targets · error {summary['error']} · warn {summary['warn']} · note {summary['note']}"
+        )
+
+    def add_to_migration(self):
+        if self.clean is None or self.issues is None:
+            QMessageBox.warning(self, "No validation", "Validate the current file first.")
+            return
+        target = self._target()
+        self.migration.add(target, self.clean)
+        self.refresh_migration()
+        self.status.setText(
+            f"Added {target.name} — {len(self.migration)} target(s) in load order: {', '.join(self.migration.load_order())}"
+        )
+
+    def check_migration(self):
+        if not self.migration:
+            QMessageBox.information(self, "Migration empty", "Add at least one validated target first.")
+            return
+        issues = self.migration.check()
+        self.refresh_migration(issues)
+        summary = issues.summary()
+        self.status.setText(
+            f"Migration check: {len(self.migration)} targets, {summary['error']} errors, {summary['warn']} warnings."
+        )
+        self.tabs.setCurrentIndex(5)
+
+    def export_migration(self):
+        if not self.migration:
+            QMessageBox.information(self, "Migration empty", "Add at least one validated target first.")
+            return
+        directory = QFileDialog.getExistingDirectory(self, "Export migration to")
+        if not directory:
+            return
+        written = self.migration.export(directory)
+        QMessageBox.information(self, "Exported", f"Wrote {len(written)} files to {directory}.")
+
+    def remove_member(self):
+        index = self.v_members.currentIndex()
+        if not index.isValid() or index.row() >= len(self._member_names):
+            return
+        self.migration.remove(self._member_names[index.row()])
+        self.refresh_migration()
+
+    def clear_migration(self):
+        self.migration.clear()
+        self.refresh_migration()
 
     def run_validate(self):
         df = self.working_df()
