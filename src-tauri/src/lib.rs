@@ -1,0 +1,75 @@
+mod adapter;
+mod inspection;
+mod model;
+
+use std::path::PathBuf;
+
+use tauri::{AppHandle, Manager, State};
+
+use crate::adapter::WorkerState;
+use crate::model::Inspection;
+
+fn cache_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let directory = app
+        .path()
+        .app_cache_dir()
+        .map_err(|error| format!("could not resolve app cache directory: {error}"))?;
+    std::fs::create_dir_all(&directory)
+        .map_err(|error| format!("could not create app cache directory: {error}"))?;
+    Ok(directory)
+}
+
+async fn inspect_path(
+    app: AppHandle,
+    state: State<'_, WorkerState>,
+    source: PathBuf,
+) -> Result<Inspection, String> {
+    if !source.is_file() {
+        return Err(format!("file not found: {}", source.display()));
+    }
+    let cache = cache_dir(&app)?;
+    let table = adapter::read_table(&app, &state, &source, &cache).await?;
+    let table_path = PathBuf::from(table.table_path);
+    let source_path = source.to_string_lossy().into_owned();
+
+    tauri::async_runtime::spawn_blocking(move || inspection::inspect(&table_path, source_path))
+        .await
+        .map_err(|error| format!("inspection task failed: {error}"))?
+}
+
+#[tauri::command]
+async fn inspect_csv(
+    app: AppHandle,
+    state: State<'_, WorkerState>,
+    path: String,
+) -> Result<Inspection, String> {
+    inspect_path(app, state, PathBuf::from(path)).await
+}
+
+#[tauri::command]
+async fn inspect_sample(
+    app: AppHandle,
+    state: State<'_, WorkerState>,
+) -> Result<Inspection, String> {
+    #[cfg(debug_assertions)]
+    let sample = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../samples/items.csv");
+    #[cfg(not(debug_assertions))]
+    let sample = app
+        .path()
+        .resource_dir()
+        .map_err(|error| format!("could not resolve resources: {error}"))?
+        .join("samples/items.csv");
+
+    inspect_path(app, state, sample).await
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .manage(WorkerState::default())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_shell::init())
+        .invoke_handler(tauri::generate_handler![inspect_csv, inspect_sample])
+        .run(tauri::generate_context!())
+        .expect("error while running M3 Data Cleanser");
+}
