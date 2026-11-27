@@ -14,6 +14,8 @@ Svelte frontend
 
 It proves the cross-language seam and the Windows packaging path. It is not yet the full M3 cleansing application.
 
+Phase 1 packaging results are recorded in `docs/phase1-results.md`.
+
 ## Prerequisites
 
 - Windows 10/11 x64
@@ -48,6 +50,24 @@ The remaining packaging question is whether to keep the simpler one-file sidecar
 
 ```powershell
 npm run check
+npm run build
+cargo test --manifest-path src-tauri/Cargo.toml
+```
+
+## Phase 1 packaging
+
+```powershell
+npm run sidecar
+npm run tauri build
+npm run bundle:inspect
+```
+
+`bundle:inspect` writes `.build/bundle-report.json` with installer, executable, and sidecar sizes plus SHA-256 hashes.
+
+For a clean-VM install/launch/uninstall smoke test:
+
+```powershell
+npm run bundle:smoke -- -InstallerPath .\src-tauri\target\release\bundle\nsis\M3DataCleanser-setup.exe
 ```
 
 ## Packaging decisions locked for release 1

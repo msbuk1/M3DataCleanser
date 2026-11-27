@@ -54,11 +54,18 @@ async fn inspect_sample(
     #[cfg(debug_assertions)]
     let sample = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../samples/items.csv");
     #[cfg(not(debug_assertions))]
-    let sample = app
-        .path()
-        .resource_dir()
-        .map_err(|error| format!("could not resolve resources: {error}"))?
-        .join("samples/items.csv");
+    let sample = {
+        let resources = app
+            .path()
+            .resource_dir()
+            .map_err(|error| format!("could not resolve resources: {error}"))?;
+        let direct = resources.join("samples/items.csv");
+        if direct.exists() {
+            direct
+        } else {
+            resources.join("_up_/samples/items.csv")
+        }
+    };
 
     inspect_path(app, state, sample).await
 }
