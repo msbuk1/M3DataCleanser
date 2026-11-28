@@ -38,6 +38,41 @@
     redirect_uri: string;
     remembered: boolean;
   };
+  type M3FieldMetadata = {
+    name: string;
+    data_type: string | null;
+    length: string | null;
+    description: string | null;
+  };
+  type M3ProgramSummary = {
+    program_name: string;
+    description: string | null;
+  };
+  type M3TransactionSummary = {
+    transaction_name: string;
+    description: string | null;
+  };
+  type M3TableSummary = {
+    table_name: string;
+    description: string | null;
+  };
+  type M3TableColumn = {
+    name: string;
+    data_type: string | null;
+    length: string | null;
+    decimals: string | null;
+    key_count: string | null;
+    description: string | null;
+  };
+
+  const MI_CATALOG: { program: string; transactions: string[] }[] = [
+    { program: "CRS610MI", transactions: ["LstByNumber", "Add", "GetBasicData"] },
+    { program: "CRS620MI", transactions: ["AddSupplier"] },
+    { program: "MMS200MI", transactions: ["AddItmBasic", "AddItmFac", "AddItmWhs"] },
+    { program: "PDS001MI", transactions: ["Add"] },
+    { program: "MNS150MI", transactions: ["GetUserData"] },
+    { program: "MRS001MI", transactions: ["LstAdtFieldInf"] },
+  ];
 
   let inspection = $state<Inspection | null>(null);
   let busy = $state(false);
@@ -50,12 +85,51 @@
   let ionError = $state("");
   let ionConnection = $state<M3Connection | null>(null);
 
+  let programChoice = $state("CRS610MI");
+  let customProgram = $state("");
+  let transactionChoice = $state("LstByNumber");
+  let customTransaction = $state("");
+  let metadataTransactionType = $state("O");
+  let metadataFields = $state<M3FieldMetadata[]>([]);
+  let metadataBusy = $state(false);
+  let metadataError = $state("");
+  let programs = $state<M3ProgramSummary[]>([]);
+  let programBusy = $state(false);
+  let programError = $state("");
+  let liveTransactions = $state<{ program: string; items: M3TransactionSummary[] } | null>(null);
+  let transactionBusy = $state(false);
+  let transactionError = $state("");
+  let programOptions = $derived(
+    programs.length > 0
+      ? programs.map((program) => program.program_name)
+      : MI_CATALOG.map((entry) => entry.program),
+  );
+  let effectiveProgram = $derived(
+    programChoice === "__custom__" ? customProgram.trim() : programChoice,
+  );
+  let effectiveTransaction = $derived(
+    transactionChoice === "__custom__" ? customTransaction.trim() : transactionChoice,
+  );
+  let transactionSuggestions = $derived.by(() => {
+    if (liveTransactions?.program === programChoice && liveTransactions.items.length > 0) {
+      return liveTransactions.items.map((transaction) => transaction.transaction_name);
+    }
+    return MI_CATALOG.find((entry) => entry.program === programChoice)?.transactions ?? [];
+  });
+
+  let tables = $state<M3TableSummary[]>([]);
+  let tableName = $state("");
+  let tableColumns = $state<M3TableColumn[]>([]);
+  let tableBusy = $state(false);
+  let tableError = $state("");
+
   onMount(() => {
     let unlisteners: UnlistenFn[] = [];
     const listeners = [
       listen("ionapi-auth-complete", () => {
         ionAuthReady = true;
         ionError = "";
+        void loadProgramCatalog(false);
       }),
       listen<string>("ionapi-auth-failed", (event) => {
         ionAuthReady = false;
@@ -100,6 +174,7 @@
       const restored = await invoke<IonApiSummary | null>("prototype_restore_ionapi");
       if (restored) {
         ionapi = restored;
+        void loadProgramCatalog(false);
       }
     } catch (reason) {
       ionError = String(reason);
@@ -153,6 +228,134 @@
     }
   }
 
+  function selectProgram(event: Event) {
+    programChoice = (event.currentTarget as HTMLSelectElement).value;
+    metadataFields = [];
+    metadataError = "";
+    transactionError = "";
+    liveTransactions = null;
+    if (programChoice === "__custom__") {
+      transactionChoice = "__custom__";
+      customTransaction = "";
+      return;
+    }
+    const transactions = MI_CATALOG.find((entry) => entry.program === programChoice)?.transactions
+      ?? [];
+    transactionChoice = transactions[0] ?? "__custom__";
+    customTransaction = "";
+    void loadProgramTransactions(false);
+  }
+
+  function selectTransaction(event: Event) {
+    transactionChoice = (event.currentTarget as HTMLSelectElement).value;
+    metadataFields = [];
+    metadataError = "";
+  }
+
+  async function loadProgramCatalog(refresh = false) {
+    programBusy = true;
+    programError = "";
+    try {
+      programs = await invoke<M3ProgramSummary[]>("prototype_program_catalog", { refresh });
+      if (
+        programChoice !== "__custom__"
+        && !programs.some((program) => program.program_name === programChoice)
+      ) {
+        const preferred = programs.find(
+          (program) => program.program_name.toUpperCase() === "CRS610MI",
+        ) ?? programs[0];
+        if (preferred) {
+          programChoice = preferred.program_name;
+          const known = MI_CATALOG.find((entry) => entry.program === programChoice);
+          transactionChoice = known?.transactions[0] ?? "__custom__";
+        }
+      }
+      if (programChoice !== "__custom__") {
+        void loadProgramTransactions(false);
+      }
+    } catch (reason) {
+      programError = String(reason);
+    } finally {
+      programBusy = false;
+    }
+  }
+
+  async function loadProgramTransactions(refresh = false) {
+    if (programChoice === "__custom__") return;
+    transactionBusy = true;
+    transactionError = "";
+    const program = programChoice;
+    try {
+      const items = await invoke<M3TransactionSummary[]>("prototype_m3_program_transactions", {
+        program,
+        refresh,
+      });
+      if (programChoice !== program) return;
+      liveTransactions = { program, items };
+      if (
+        items.length > 0
+        && !items.some((transaction) => transaction.transaction_name === transactionChoice)
+      ) {
+        transactionChoice = items[0].transaction_name;
+      }
+    } catch (reason) {
+      if (programChoice === program) {
+        transactionError = String(reason);
+      }
+    } finally {
+      transactionBusy = false;
+    }
+  }
+
+  async function loadTransactionMetadata() {
+    metadataBusy = true;
+    metadataError = "";
+    metadataFields = [];
+    try {
+      metadataFields = await invoke<M3FieldMetadata[]>("prototype_m3_transaction_metadata", {
+        program: effectiveProgram,
+        transaction: effectiveTransaction,
+        transactionType: metadataTransactionType,
+      });
+    } catch (reason) {
+      metadataError = String(reason);
+    } finally {
+      metadataBusy = false;
+    }
+  }
+
+  async function loadTableCatalog(refresh = false) {
+    tableBusy = true;
+    tableError = "";
+    try {
+      tables = await invoke<M3TableSummary[]>("prototype_table_catalog", { refresh });
+      if (!tableName.trim() || !tables.some((table) => table.table_name === tableName)) {
+        tableName = tables.find((table) => table.table_name.toUpperCase() === "OCUSMA")?.table_name
+          ?? tables[0]?.table_name
+          ?? "";
+      }
+    } catch (reason) {
+      tableError = String(reason);
+    } finally {
+      tableBusy = false;
+    }
+  }
+
+  async function loadTableColumns() {
+    tableBusy = true;
+    tableError = "";
+    tableColumns = [];
+    try {
+      tableColumns = await invoke<M3TableColumn[]>("prototype_table_columns", {
+        tableName,
+      });
+    } catch (reason) {
+      tableError = String(reason);
+    } finally {
+      tableBusy = false;
+    }
+  }
+
   async function forgetIonapi() {
     ionBusy = true;
     ionError = "";
@@ -161,6 +364,20 @@
       ionapi = null;
       ionAuthReady = false;
       ionConnection = null;
+      metadataFields = [];
+      metadataError = "";
+      programChoice = "CRS610MI";
+      customProgram = "";
+      transactionChoice = "LstByNumber";
+      customTransaction = "";
+      programs = [];
+      programError = "";
+      liveTransactions = null;
+      transactionError = "";
+      tables = [];
+      tableName = "";
+      tableColumns = [];
+      tableError = "";
     } catch (reason) {
       ionError = String(reason);
     } finally {
@@ -246,6 +463,185 @@
       {/if}
     </section>
 
+    <section class="metadata-browser" aria-label="M3 MI transaction metadata">
+      <div class="metadata-heading">
+        <div>
+          <p class="eyebrow">M3 METADATA</p>
+          <h2>MI transaction metadata</h2>
+          <p>Search for an MI program and transaction, then load its field contract from <code>MRS001MI/LstAdtFieldInf</code>. Program and transaction suggestions cover the current targets; you can type any valid MI pair.</p>
+        </div>
+      </div>
+
+      {#if !ionAuthReady}
+        <p class="metadata-empty">Connect with ION API first to load MI transaction metadata.</p>
+      {:else}
+        <div class="field-panel metadata-primary">
+          <div class="metadata-form">
+            <label>MI program
+              <select value={programChoice} onchange={selectProgram} disabled={metadataBusy || programBusy}>
+                {#each programOptions as program}<option value={program}>{program}</option>{/each}
+                <option value="__custom__">Other MI program…</option>
+              </select>
+            </label>
+            {#if programChoice === "__custom__"}
+              <label>Custom program
+                <input bind:value={customProgram} placeholder="e.g. OIS100MI" disabled={metadataBusy} />
+              </label>
+            {/if}
+            <label>Transaction
+              {#if programChoice === "__custom__"}
+                <input bind:value={customTransaction} placeholder="e.g. LstOrderHead" disabled={metadataBusy || transactionBusy} />
+              {:else}
+                <select value={transactionChoice} onchange={selectTransaction} disabled={metadataBusy || transactionBusy}>
+                  {#each transactionSuggestions as transaction}<option value={transaction}>{transaction}</option>{/each}
+                  <option value="__custom__">Other transaction…</option>
+                </select>
+              {/if}
+            </label>
+            {#if programChoice !== "__custom__" && transactionChoice === "__custom__"}
+              <label>Custom transaction
+                <input bind:value={customTransaction} placeholder="e.g. LstByNumber" disabled={metadataBusy} />
+              </label>
+            {/if}
+            <label>Field set
+              <select bind:value={metadataTransactionType} disabled={metadataBusy}>
+                <option value="O">Output</option>
+                <option value="I">Input</option>
+              </select>
+            </label>
+            <button class="primary" onclick={loadTransactionMetadata} disabled={metadataBusy || transactionBusy || !effectiveProgram || !effectiveTransaction}>
+              {metadataBusy ? "Loading…" : "Load field metadata"}
+            </button>
+          </div>
+
+          <p class="metadata-suggestions">
+            {programs.length > 0
+              ? `${programs.length} API/MVX programs loaded.`
+              : "Using the built-in program list until the API/MVX catalog is loaded."}
+            {#if ionAuthReady}
+              <button class="inline-action" onclick={() => loadProgramCatalog(true)} disabled={programBusy}>
+                {programBusy ? "Refreshing…" : "Refresh programs"}
+              </button>
+            {/if}
+          </p>
+          <p class="metadata-suggestions">
+            {liveTransactions?.program === programChoice
+              ? `${liveTransactions.items.length} transactions cached for ${programChoice}.`
+              : transactionBusy
+                ? "Loading transactions from MRS001MI/LstTransactions…"
+                : "Using the built-in transaction list until MRS001MI/LstTransactions is loaded."}
+            {#if ionAuthReady && programChoice !== "__custom__"}
+              <button class="inline-action" onclick={() => loadProgramTransactions(true)} disabled={transactionBusy}>
+                Refresh transactions
+              </button>
+            {/if}
+          </p>
+          {#if programError}
+            <p class="program-error">{programError}</p>
+          {/if}
+          {#if transactionError}
+            <p class="program-error">{transactionError}</p>
+          {/if}
+
+          {#if metadataError}
+            <div class="connection-error"><strong>Metadata lookup failed</strong><p>{metadataError}</p></div>
+          {/if}
+
+          {#if metadataFields.length > 0}
+            <div class="metadata-field-table">
+              <div class="field-table-title"><strong>{metadataFields.length}</strong> fields from <code>{effectiveProgram}/{effectiveTransaction}</code> ({metadataTransactionType === "I" ? "input" : "output"})</div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>Field</th><th>Type</th><th>Length</th><th>Description</th></tr></thead>
+                  <tbody>
+                    {#each metadataFields as field}
+                      <tr>
+                        <td><code>{field.name}</code></td>
+                        <td>{field.data_type ?? "—"}</td>
+                        <td>{field.length ?? "—"}</td>
+                        <td>{field.description ?? "—"}</td>
+                      </tr>
+                    {/each}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          {:else}
+            <p class="metadata-empty">Choose or enter a program and transaction, then load its field metadata.</p>
+          {/if}
+        </div>
+
+      {/if}
+    </section>
+
+    <section class="metadata-browser table-browser" aria-label="M3 table metadata">
+      <div class="metadata-heading">
+        <div>
+          <p class="eyebrow">M3 TABLE METADATA</p>
+          <h2>Browse table structure</h2>
+          <p>Only <strong>Category = MF</strong> and <strong>Component = MVX</strong> tables are cached. The table catalog is stored locally by tenant and metadata version. Columns are loaded per table from MDP and cached in their natural order for offline use.</p>
+        </div>
+      </div>
+
+      {#if !ionapi}
+        <p class="metadata-empty">Choose an .ionapi file first. Once a catalog has been cached, it can be browsed offline.</p>
+      {:else}
+        <div class="table-toolbar">
+          <button class="secondary" onclick={() => loadTableCatalog(false)} disabled={tableBusy || tables.length > 0}>
+            {tables.length > 0 ? "Table catalog loaded" : tableBusy ? "Loading tables…" : "Load table catalog"}
+          </button>
+          {#if tables.length > 0}
+            <button class="text-button" onclick={() => loadTableCatalog(true)} disabled={tableBusy}>Refresh cache</button>
+          {/if}
+          <span class="metadata-count">{tables.length} tables</span>
+        </div>
+
+        {#if tableError}
+          <div class="connection-error"><strong>Table metadata failed</strong><p>{tableError}</p></div>
+        {/if}
+
+        <div class="metadata-form table-form">
+          <label>M3 table
+            <input list="m3-table-options" bind:value={tableName} placeholder="OCUSMA" disabled={tableBusy || tables.length === 0} />
+            <datalist id="m3-table-options">
+              {#each tables as table}<option value={table.table_name}>{table.description ?? ""}</option>{/each}
+            </datalist>
+          </label>
+          <button class="primary" onclick={loadTableColumns} disabled={tableBusy || !tableName.trim()}>
+            {tableBusy ? "Loading…" : "Load table columns"}
+          </button>
+        </div>
+
+        {#if tables.length === 0}
+          <p class="metadata-suggestions">The table catalog loads once. Columns are downloaded only when a table is opened, then cached for offline use.</p>
+        {/if}
+
+        {#if tableColumns.length > 0}
+          <div class="metadata-field-table">
+            <div class="field-table-title"><strong>{tableColumns.length}</strong> columns in <code>{tableName}</code></div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Key</th><th>Column</th><th>Type</th><th>Length</th><th>Dec</th><th>Description</th></tr></thead>
+                <tbody>
+                  {#each tableColumns as column}
+                    <tr>
+                      <td>{column.key_count ?? "—"}</td>
+                      <td><code>{column.name}</code></td>
+                      <td>{column.data_type ?? "—"}</td>
+                      <td>{column.length ?? "—"}</td>
+                      <td>{column.decimals ?? "—"}</td>
+                      <td>{column.description ?? "—"}</td>
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        {:else if tables.length > 0}
+          <p class="metadata-empty">Choose a table and load its columns.</p>
+        {/if}
+      {/if}
+    </section>
   {/if}
 
   <section class="pipeline" aria-label="Processing pipeline">
@@ -378,6 +774,29 @@
   .connection-result strong { color: #312e81; font-size: 13px; }
   .connection-result strong.connected { color: #047857; }
   .connection-result code { display: block; overflow: hidden; color: #3730a3; text-overflow: ellipsis; white-space: nowrap; }
+  .metadata-browser { margin-bottom: 18px; padding: 20px; border: 1px solid #dbe4f0; border-radius: 14px; background: #fff; box-shadow: 0 8px 24px #0f172a08; }
+  .metadata-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
+  .metadata-heading h2 { margin: 0 0 7px; color: #172033; font-size: 20px; letter-spacing: -.02em; }
+  .metadata-heading p:last-child { max-width: 760px; margin: 0; color: #64748b; font-size: 12px; line-height: 1.6; }
+  .metadata-count { margin-left: auto; color: #94a3b8; font-size: 11px; white-space: nowrap; }
+  .metadata-primary { margin-top: 16px; }
+  .metadata-suggestions { margin: 8px 0 0; color: #94a3b8; font-size: 10px; }
+  .inline-action { margin-left: 8px; padding: 0; color: #2563eb; background: transparent; font-size: 10px; text-decoration: underline; }
+  .program-error { margin: 4px 0 0; color: #b45309; font-size: 10px; }
+  .table-toolbar { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
+  .field-panel { min-width: 0; padding: 14px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fbfdff; }
+  .metadata-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 9px; }
+  .metadata-form label { display: flex; flex: 1 1 150px; flex-direction: column; max-width: 240px; gap: 5px; color: #475569; font-size: 10px; font-weight: 750; letter-spacing: .06em; text-transform: uppercase; }
+  .metadata-form input, .metadata-form select { min-width: 0; width: 100%; border: 1px solid #cbd5e1; border-radius: 8px; padding: 9px 10px; color: #172033; background: #fff; font: inherit; font-size: 12px; letter-spacing: 0; text-transform: none; }
+  .metadata-form .primary { flex: 0 0 auto; white-space: nowrap; }
+  .table-form { margin-top: 10px; }
+  .table-form label { flex-basis: 360px; max-width: 420px; }
+  .metadata-field-table { margin-top: 12px; }
+  .field-table-title { margin-bottom: 7px; color: #475569; font-size: 11px; }
+  .field-table-title strong { color: #1e293b; }
+  .metadata-field-table .table-wrap { max-height: 300px; border: 1px solid #e2e8f0; border-radius: 8px; }
+  .metadata-field-table td { white-space: normal; }
+  .metadata-empty { margin: 0; padding: 24px 12px; color: #94a3b8; font-size: 12px; text-align: center; }
   .pipeline { display: flex; align-items: center; gap: 12px; padding: 13px 16px; margin-bottom: 18px; border: 1px solid #e0e6ef; border-radius: 12px; background: #fff; color: #475569; font-size: 12px; }
   .pipeline div { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
   .pipeline span { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: #1d4ed8; background: #eff6ff; font-size: 10px; font-weight: 800; }
@@ -417,6 +836,11 @@
     .topbar { align-items: flex-start; flex-direction: column; }
     .connection-prototype { grid-template-columns: 1fr; }
     .connection-result { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .metadata-heading { flex-direction: column; }
+    .metadata-count { margin-left: 0; }
+    .metadata-form label { flex-basis: 100%; max-width: none; }
+    .metadata-form .primary { width: 100%; }
+    .table-toolbar { align-items: flex-start; flex-direction: column; }
     .pipeline { align-items: flex-start; flex-direction: column; }
     .pipeline i { display: none; }
     .summary { grid-template-columns: repeat(2, 1fr); }

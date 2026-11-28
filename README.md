@@ -90,6 +90,22 @@ Rust captures the bearer token in memory and calls `MNS150MI/GetUserData` throug
 
 Verified against DEV tenant `ICSGDENA002_DEV`; see `docs/ionapi-connection-results.md`. This prototype is compiled only in development builds.
 
+### MI transaction and table metadata
+
+After connecting with ION API, the development app can load two metadata layers.
+
+- MI transaction metadata comes from `MRS001MI/LstAdtFieldInf` and includes field name, type, length, and description.
+- The program catalog uses MDP `les/getPrograms`, retaining only Category `API` and Component `MVX` programs.
+- Program and table catalogs are stored persistently per tenant and metadata version, so cached metadata remains available offline.
+- Known transactions are listed for supported programs; custom transaction entry covers other valid MI pairs.
+- M3 table metadata uses the MDP endpoints `analytics/getMetadataVersion`, `analytics/getTables`, and `analytics/getTableColumns`.
+- Only tables with Category `MF` and Component `MVX` are retained.
+- The filtered table catalog is cached persistently by tenant and metadata version.
+- Table columns are loaded from `les/getColumnsUsedByTable/{table}/MVX`, preserving their natural order, and cached per table.
+- Cached tables and previously opened columns work offline; a network connection and ION token are required only for uncached data or an explicit refresh.
+
+MI transaction metadata is the contract for validating mapping lengths, required fields, and unknown target fields. Table metadata provides physical table and column context such as `OCUSMA`.
+
 ### What the slice proved
 
 - Python reads CSV and writes canonical Parquet with an explicit `src_row` column.

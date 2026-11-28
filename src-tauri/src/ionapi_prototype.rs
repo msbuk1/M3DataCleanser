@@ -65,6 +65,42 @@ pub struct M3ConnectionResult {
     pub message: String,
 }
 
+#[derive(Clone, Debug, Serialize)]
+pub struct M3FieldMetadata {
+    pub name: String,
+    pub data_type: Option<String>,
+    pub length: Option<String>,
+    pub description: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct M3TableSummary {
+    pub table_name: String,
+    pub description: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct M3ProgramSummary {
+    pub program_name: String,
+    pub description: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct M3TransactionSummary {
+    pub transaction_name: String,
+    pub description: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct M3TableColumn {
+    pub name: String,
+    pub data_type: Option<String>,
+    pub length: Option<String>,
+    pub decimals: Option<String>,
+    pub key_count: Option<String>,
+    pub description: Option<String>,
+}
+
 #[derive(Deserialize)]
 struct IonApiFile {
     ti: String,
@@ -384,6 +420,676 @@ async fn probe_ionapi(
     })
 }
 
+fn current_config(state: &IonApiPrototypeState) -> Result<IonApiConfig, String> {
+    state
+        .config
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .clone()
+        .ok_or_else(|| "Choose an .ionapi file first.".to_owned())
+}
+
+fn current_context(state: &IonApiPrototypeState) -> Result<(IonApiConfig, AuthSession), String> {
+    let config = current_config(state)?;
+    let auth = state
+        .auth
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .clone()
+        .ok_or_else(|| "Connect with ION API and finish SSO first.".to_owned())?;
+    if auth
+        .expires_at
+        .is_some_and(|expires_at| Instant::now() >= expires_at)
+    {
+        return Err("The ION API access token expired. Connect again.".into());
+    }
+    Ok((config, auth))
+}
+
+fn authorization_header(auth: &AuthSession) -> Result<reqwest::header::HeaderValue, String> {
+    reqwest::header::HeaderValue::from_str(&format!("Bearer {}", auth.token))
+        .map_err(|_| "The ION API access token cannot be sent as an HTTP header.".to_owned())
+}
+
+async fn ionapi_get_bytes(auth: &AuthSession, url: Url) -> Result<Vec<u8>, String> {
+    let client = reqwest::Client::builder()
+        .redirect(Policy::none())
+        .timeout(Duration::from_secs(180))
+        .build()
+        .map_err(|error| format!("Could not configure the ION API HTTP client: {error}"))?;
+    let response = client
+        .get(url)
+        .header(ACCEPT, "application/json")
+        .header(AUTHORIZATION, authorization_header(auth)?)
+        .header("x-infor-ionapi-platform", "m3-odin")
+        .header("x-infor-ionapi-source", "m3-odin-data-cleanser")
+        .send()
+        .await
+        .map_err(|error| format!("Could not reach the ION API: {error}"))?;
+    let status = response.status();
+    let body = response
+        .bytes()
+        .await
+        .map_err(|error| format!("Could not read the ION API response: {error}"))?;
+    if !status.is_success() {
+        return Err(match status {
+            reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN => {
+                "ION API rejected the token or the Authorized App lacks access to this API."
+                    .to_owned()
+            }
+            reqwest::StatusCode::NOT_FOUND => {
+                "The requested ION API metadata resource was not found.".to_owned()
+            }
+            status => format!("ION API request failed with HTTP {status}."),
+        });
+    }
+    Ok(body.to_vec())
+}
+
+async fn ionapi_get_value(auth: &AuthSession, url: Url) -> Result<Value, String> {
+    let body = ionapi_get_bytes(auth, url).await?;
+    serde_json::from_slice(&body).map_err(|_| "ION API returned a non-JSON response.".to_owned())
+}
+
+#[tauri::command]
+pub async fn prototype_m3_transaction_metadata(
+    state: State<'_, IonApiPrototypeState>,
+    program: String,
+    transaction: String,
+    transaction_type: Option<String>,
+) -> Result<Vec<M3FieldMetadata>, String> {
+    if program.trim().is_empty() || transaction.trim().is_empty() {
+        return Err("Enter both an MI program and transaction.".into());
+    }
+    let (config, auth) = current_context(&state)?;
+    let mut url = config
+        .ion_base
+        .join("M3/m3api-rest/v2/execute/MRS001MI/LstAdtFieldInf;metadata=false;maxrecs=500;excludempty=false;returncols=FLNM,TYPE,LENG,FLDS")
+        .map_err(|_| "Could not build the M3 transaction metadata URL.".to_owned())?;
+    url.query_pairs_mut()
+        .append_pair("MINM", program.trim())
+        .append_pair("TRNM", transaction.trim())
+        .append_pair("TRTP", transaction_type.as_deref().unwrap_or("O"))
+        .append_pair("_rid", &Uuid::new_v4().to_string());
+    let value = ionapi_get_value(&auth, url).await?;
+    let failed = value
+        .get("nrOfFailedTransactions")
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
+    if failed > 0 || value.get("wasTerminated").and_then(Value::as_bool) == Some(true) {
+        return Err(
+            mi_error(&value).unwrap_or_else(|| "M3 returned a failed metadata transaction.".into())
+        );
+    }
+    let records = value
+        .get("results")
+        .and_then(Value::as_array)
+        .and_then(|results| results.first())
+        .and_then(|result| result.get("records"))
+        .and_then(Value::as_array)
+        .ok_or_else(|| "M3 returned no field metadata for this transaction.".to_owned())?;
+
+    Ok(records
+        .iter()
+        .filter_map(|record| {
+            let name = field(record, "FLNM")?;
+            Some(M3FieldMetadata {
+                name: name.to_owned(),
+                data_type: field(record, "TYPE").map(str::to_owned),
+                length: record.get("LENG").and_then(value_as_string),
+                description: field(record, "FLDS").map(str::to_owned),
+            })
+        })
+        .collect())
+}
+
+fn value_as_string(value: &Value) -> Option<String> {
+    value
+        .as_str()
+        .map(str::to_owned)
+        .or_else(|| value.as_i64().map(|number| number.to_string()))
+        .or_else(|| value.as_u64().map(|number| number.to_string()))
+        .or_else(|| value.as_f64().map(|number| number.to_string()))
+}
+
+fn object_text(value: &Value, keys: &[&str]) -> Option<String> {
+    keys.iter().find_map(|key| {
+        value
+            .get(*key)
+            .and_then(value_as_string)
+            .filter(|text| !text.is_empty())
+    })
+}
+
+fn object_text_recursive(value: &Value, keys: &[&str]) -> Option<String> {
+    if let Some(text) = object_text(value, keys) {
+        return Some(text);
+    }
+    match value {
+        Value::Object(map) => map
+            .values()
+            .find_map(|child| object_text_recursive(child, keys)),
+        Value::Array(items) => items
+            .iter()
+            .find_map(|child| object_text_recursive(child, keys)),
+        _ => None,
+    }
+}
+
+fn collect_objects<'a>(value: &'a Value, objects: &mut Vec<&'a Value>) {
+    match value {
+        Value::Object(map) => {
+            objects.push(value);
+            for child in map.values() {
+                collect_objects(child, objects);
+            }
+        }
+        Value::Array(items) => {
+            for child in items {
+                collect_objects(child, objects);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn parse_json_cache(bytes: &[u8], label: &str) -> Result<Value, String> {
+    if bytes.iter().find(|byte| !byte.is_ascii_whitespace()) == Some(&b'<') {
+        return Err(format!(
+            "MDP returned XML instead of JSON for {label}. The table metadata cache needs XML support or JSON content negotiation."
+        ));
+    }
+    serde_json::from_slice(bytes)
+        .map_err(|_| format!("MDP returned an unreadable {label} response."))
+}
+
+fn metadata_category(object: &Value) -> String {
+    object_text_recursive(
+        object,
+        &[
+            "category",
+            "tableCategory",
+            "table_category",
+            "programCategory",
+            "program_category",
+            "categoryCode",
+            "category_code",
+        ],
+    )
+    .unwrap_or_default()
+}
+
+fn metadata_component(object: &Value) -> String {
+    object_text_recursive(
+        object,
+        &[
+            "component",
+            "tableComponent",
+            "table_component",
+            "programComponent",
+            "program_component",
+            "componentCode",
+            "component_code",
+        ],
+    )
+    .unwrap_or_default()
+}
+
+fn matches_category_component(object: &Value, category: &str, component: &str) -> bool {
+    metadata_category(object)
+        .trim()
+        .eq_ignore_ascii_case(category)
+        && metadata_component(object)
+            .trim()
+            .eq_ignore_ascii_case(component)
+}
+
+fn is_master_file_mvx(object: &Value) -> bool {
+    matches_category_component(object, "MF", "MVX")
+}
+
+fn is_api_mvx(object: &Value) -> bool {
+    matches_category_component(object, "API", "MVX")
+}
+
+fn parse_table_summaries(bytes: &[u8]) -> Result<Vec<M3TableSummary>, String> {
+    let value = parse_json_cache(bytes, "table list")?;
+    let mut objects = Vec::new();
+    collect_objects(&value, &mut objects);
+    let mut tables = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for object in objects {
+        if !is_master_file_mvx(object) {
+            continue;
+        }
+        let Some(table_name) = object_text(object, &["tableName", "table_name", "table"]) else {
+            continue;
+        };
+        if seen.insert(table_name.clone()) {
+            tables.push(M3TableSummary {
+                table_name,
+                description: object_text(
+                    object,
+                    &["description", "tableDescription", "table_description"],
+                ),
+            });
+        }
+    }
+    Ok(tables)
+}
+
+fn parse_program_summaries(bytes: &[u8]) -> Result<Vec<M3ProgramSummary>, String> {
+    let value = parse_json_cache(bytes, "program list")?;
+    let mut objects = Vec::new();
+    collect_objects(&value, &mut objects);
+    let mut programs = std::collections::BTreeMap::new();
+    for object in objects {
+        if !is_api_mvx(object) {
+            continue;
+        }
+        let Some(program_name) =
+            object_text(object, &["programName", "program_name", "program", "name"])
+        else {
+            continue;
+        };
+        programs
+            .entry(program_name.clone())
+            .or_insert(M3ProgramSummary {
+                program_name,
+                description: object_text(
+                    object,
+                    &["description", "programDescription", "program_description"],
+                ),
+            });
+    }
+    Ok(programs.into_values().collect())
+}
+
+fn table_response_diagnostic(bytes: &[u8]) -> String {
+    let Ok(value) = serde_json::from_slice::<Value>(bytes) else {
+        return "The MDP response was not JSON.".to_owned();
+    };
+    let mut objects = Vec::new();
+    collect_objects(&value, &mut objects);
+    let mut table_objects = Vec::new();
+    let mut categories = std::collections::BTreeSet::new();
+    let mut components = std::collections::BTreeSet::new();
+    for object in &objects {
+        if object_text(object, &["tableName", "table_name", "table"]).is_none() {
+            continue;
+        }
+        table_objects.push(*object);
+        let category = metadata_category(object);
+        let component = metadata_component(object);
+        if !category.is_empty() {
+            categories.insert(category);
+        }
+        if !component.is_empty() {
+            components.insert(component);
+        }
+    }
+    let keys = table_objects
+        .first()
+        .and_then(|object| object.as_object())
+        .map(|object| object.keys().cloned().collect::<Vec<_>>().join(", "))
+        .unwrap_or_else(|| "none".to_owned());
+    format!(
+        "Found {} table rows. Keys: {}. Categories: {:?}. Components: {:?}.",
+        table_objects.len(),
+        keys,
+        categories.into_iter().take(10).collect::<Vec<_>>(),
+        components.into_iter().take(10).collect::<Vec<_>>()
+    )
+}
+
+fn parse_table_column_rows(value: &Value) -> Result<Vec<M3TableColumn>, String> {
+    let mut objects = Vec::new();
+    collect_objects(value, &mut objects);
+    let mut columns = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for object in &objects {
+        let Some(name) = object_text(
+            object,
+            &[
+                "columnName",
+                "column_name",
+                "fieldName",
+                "field_name",
+                "column",
+            ],
+        ) else {
+            continue;
+        };
+        if seen.insert(name.clone()) {
+            columns.push(M3TableColumn {
+                name,
+                data_type: object_text(object, &["dataType", "data_type", "type"]),
+                length: object_text(object, &["length"]),
+                decimals: object_text(object, &["decimal", "decimals"]),
+                key_count: object_text(object, &["keyCount", "key_count"]),
+                description: object_text(object, &["description", "columnDescription"]),
+            });
+        }
+    }
+    if columns.is_empty() {
+        let keys = objects
+            .iter()
+            .find(|object| object.as_object().is_some_and(|value| !value.is_empty()))
+            .and_then(|object| object.as_object())
+            .map(|object| object.keys().cloned().collect::<Vec<_>>().join(", "))
+            .unwrap_or_else(|| "none".to_owned());
+        return Err(format!("MDP returned no table-column rows. Keys: {keys}"));
+    }
+    Ok(columns)
+}
+
+fn table_cache_dir(app: &AppHandle, tenant: &str) -> Result<PathBuf, String> {
+    let directory = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|error| format!("Could not resolve the local data directory: {error}"))?
+        .join("m3-table-metadata")
+        .join(tenant);
+    std::fs::create_dir_all(&directory)
+        .map_err(|error| format!("Could not create the table metadata cache: {error}"))?;
+    Ok(directory)
+}
+
+fn mdp_endpoint(config: &IonApiConfig, endpoint: &str) -> Result<Url, String> {
+    config
+        .ion_base
+        .join(&format!("M3/mdprest/{endpoint}"))
+        .map_err(|_| format!("Could not build the MDP {endpoint} URL."))
+}
+
+fn table_cache_paths(directory: &Path) -> (PathBuf, PathBuf) {
+    (
+        directory.join("master-tables-v2.json"),
+        directory.join("version.json"),
+    )
+}
+
+async fn download_table_cache(
+    app: &AppHandle,
+    config: &IonApiConfig,
+    auth: &AuthSession,
+) -> Result<PathBuf, String> {
+    let directory = table_cache_dir(app, &config.tenant)?;
+    let version =
+        ionapi_get_bytes(auth, mdp_endpoint(config, "analytics/getMetadataVersion")?).await?;
+    let tables_bytes = ionapi_get_bytes(auth, mdp_endpoint(config, "les/getTables")?).await?;
+    let summaries = parse_table_summaries(&tables_bytes)?;
+    if summaries.is_empty() {
+        let raw_path = directory.join("tables-raw-debug.json");
+        let _ = std::fs::write(&raw_path, &tables_bytes);
+        return Err(format!(
+            "MDP returned no tables matching Category=MF and Component=MVX. {} Raw response: {}",
+            table_response_diagnostic(&tables_bytes),
+            raw_path.display()
+        ));
+    }
+
+    let (tables_path, version_path) = table_cache_paths(&directory);
+    let tables_json = serde_json::to_vec_pretty(&summaries)
+        .map_err(|error| format!("Could not serialize the table cache: {error}"))?;
+    std::fs::write(&tables_path, tables_json)
+        .map_err(|error| format!("Could not write the cached M3 table list: {error}"))?;
+    std::fs::write(&version_path, version)
+        .map_err(|error| format!("Could not write the M3 metadata version: {error}"))?;
+    Ok(directory)
+}
+
+async fn ensure_table_cache_available(
+    app: &AppHandle,
+    state: &IonApiPrototypeState,
+    refresh: bool,
+) -> Result<PathBuf, String> {
+    let config = current_config(state)?;
+    let directory = table_cache_dir(app, &config.tenant)?;
+    let (tables_path, _) = table_cache_paths(&directory);
+    if !refresh && tables_path.is_file() {
+        return Ok(directory);
+    }
+    let (_, auth) = current_context(state)?;
+    download_table_cache(app, &config, &auth).await
+}
+
+#[tauri::command]
+pub async fn prototype_table_catalog(
+    app: AppHandle,
+    state: State<'_, IonApiPrototypeState>,
+    refresh: Option<bool>,
+) -> Result<Vec<M3TableSummary>, String> {
+    let directory = ensure_table_cache_available(&app, &state, refresh.unwrap_or(false)).await?;
+    let (tables_path, _) = table_cache_paths(&directory);
+    let bytes = std::fs::read(tables_path)
+        .map_err(|error| format!("Could not read the cached M3 table list: {error}"))?;
+    serde_json::from_slice(&bytes)
+        .map_err(|_| "The cached M3 table list is unreadable. Refresh the catalog.".to_owned())
+}
+
+fn table_column_cache_name(table_name: &str) -> Result<String, String> {
+    if table_name.is_empty()
+        || !table_name.chars().all(|character| {
+            character.is_ascii_alphanumeric() || character == '_' || character == '-'
+        })
+    {
+        return Err("The M3 table name is invalid.".into());
+    }
+    Ok(format!("columns-v1-{table_name}.json"))
+}
+
+#[tauri::command]
+pub async fn prototype_table_columns(
+    app: AppHandle,
+    state: State<'_, IonApiPrototypeState>,
+    table_name: String,
+    refresh: Option<bool>,
+) -> Result<Vec<M3TableColumn>, String> {
+    let table_name = table_name.trim().to_uppercase();
+    if table_name.is_empty() {
+        return Err("Choose an M3 table first.".into());
+    }
+    let config = current_config(&state)?;
+    let directory = table_cache_dir(&app, &config.tenant)?;
+    let cache_path = directory.join(table_column_cache_name(&table_name)?);
+    if !refresh.unwrap_or(false) && cache_path.is_file() {
+        let bytes = std::fs::read(cache_path)
+            .map_err(|error| format!("Could not read the cached table columns: {error}"))?;
+        return serde_json::from_slice(&bytes)
+            .map_err(|_| "The cached table columns are unreadable. Refresh them.".to_owned());
+    }
+
+    let (_, auth) = current_context(&state)?;
+    let mut url = config
+        .ion_base
+        .join(&format!(
+            "M3/mdprest/les/getColumnsUsedByTable/{table_name}/MVX"
+        ))
+        .map_err(|_| "Could not build the MDP table-column URL.".to_owned())?;
+    url.query_pairs_mut().append_pair("langId", "GB");
+    let value = ionapi_get_value(&auth, url).await?;
+    let columns = parse_table_column_rows(&value)?;
+    let bytes = serde_json::to_vec_pretty(&columns)
+        .map_err(|error| format!("Could not serialize the table-column cache: {error}"))?;
+    std::fs::write(cache_path, bytes)
+        .map_err(|error| format!("Could not write the table-column cache: {error}"))?;
+    Ok(columns)
+}
+
+fn program_cache_paths(directory: &Path) -> (PathBuf, PathBuf) {
+    (
+        directory.join("api-programs-v1.json"),
+        directory.join("program-version.json"),
+    )
+}
+
+async fn download_program_cache(
+    app: &AppHandle,
+    config: &IonApiConfig,
+    auth: &AuthSession,
+) -> Result<PathBuf, String> {
+    let directory = table_cache_dir(app, &config.tenant)?;
+    let version =
+        ionapi_get_bytes(auth, mdp_endpoint(config, "analytics/getMetadataVersion")?).await?;
+    let programs_bytes = ionapi_get_bytes(auth, mdp_endpoint(config, "les/getPrograms")?).await?;
+    let programs = parse_program_summaries(&programs_bytes)?;
+    if programs.is_empty() {
+        return Err("MDP returned no programs matching Category=API and Component=MVX.".into());
+    }
+    let (programs_path, version_path) = program_cache_paths(&directory);
+    let programs_json = serde_json::to_vec_pretty(&programs)
+        .map_err(|error| format!("Could not serialize the program cache: {error}"))?;
+    std::fs::write(&programs_path, programs_json)
+        .map_err(|error| format!("Could not write the cached M3 programs: {error}"))?;
+    std::fs::write(&version_path, version)
+        .map_err(|error| format!("Could not write the program metadata version: {error}"))?;
+    Ok(directory)
+}
+
+async fn ensure_program_cache_available(
+    app: &AppHandle,
+    state: &IonApiPrototypeState,
+    refresh: bool,
+) -> Result<PathBuf, String> {
+    let config = current_config(state)?;
+    let directory = table_cache_dir(app, &config.tenant)?;
+    let (programs_path, _) = program_cache_paths(&directory);
+    if !refresh && programs_path.is_file() {
+        return Ok(directory);
+    }
+    let (_, auth) = current_context(state)?;
+    download_program_cache(app, &config, &auth).await
+}
+
+#[tauri::command]
+pub async fn prototype_program_catalog(
+    app: AppHandle,
+    state: State<'_, IonApiPrototypeState>,
+    refresh: Option<bool>,
+) -> Result<Vec<M3ProgramSummary>, String> {
+    let directory = ensure_program_cache_available(&app, &state, refresh.unwrap_or(false)).await?;
+    let (programs_path, _) = program_cache_paths(&directory);
+    let bytes = std::fs::read(programs_path)
+        .map_err(|error| format!("Could not read the cached M3 programs: {error}"))?;
+    serde_json::from_slice(&bytes)
+        .map_err(|_| "The cached M3 program list is unreadable. Refresh the catalog.".to_owned())
+}
+
+fn transaction_cache_name(program: &str) -> Result<String, String> {
+    if program.is_empty()
+        || !program.chars().all(|character| {
+            character.is_ascii_alphanumeric() || character == '_' || character == '-'
+        })
+    {
+        return Err("The MI program name is invalid.".into());
+    }
+    Ok(format!("transactions-v1-{program}.json"))
+}
+
+fn parse_transaction_summaries(value: &Value) -> Result<Vec<M3TransactionSummary>, String> {
+    let failed = value
+        .get("nrOfFailedTransactions")
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
+    if failed > 0 || value.get("wasTerminated").and_then(Value::as_bool) == Some(true) {
+        return Err(
+            mi_error(value).unwrap_or_else(|| "M3 returned a failed transaction-list call.".into())
+        );
+    }
+    let records = value
+        .get("results")
+        .and_then(Value::as_array)
+        .and_then(|results| results.first())
+        .and_then(|result| result.get("records"))
+        .and_then(Value::as_array)
+        .ok_or_else(|| "M3 returned no transaction records.".to_owned())?;
+    let mut transactions = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for record in records {
+        let Some(transaction_name) = object_text(
+            record,
+            &[
+                "TRNM",
+                "TRN",
+                "transactionName",
+                "transaction_name",
+                "transaction",
+            ],
+        ) else {
+            let keys = record
+                .as_object()
+                .map(|object| object.keys().cloned().collect::<Vec<_>>().join(", "))
+                .unwrap_or_else(|| "none".to_owned());
+            return Err(format!(
+                "MRS001MI/LstTransactions returned records without a transaction-name field. Keys: {keys}"
+            ));
+        };
+        if seen.insert(transaction_name.clone()) {
+            transactions.push(M3TransactionSummary {
+                transaction_name,
+                description: object_text(
+                    record,
+                    &[
+                        "TRDS",
+                        "TX40",
+                        "TX15",
+                        "description",
+                        "transactionDescription",
+                    ],
+                ),
+            });
+        }
+    }
+    Ok(transactions)
+}
+
+async fn fetch_program_transactions(
+    config: &IonApiConfig,
+    auth: &AuthSession,
+    program: &str,
+) -> Result<Vec<M3TransactionSummary>, String> {
+    let mut url = config
+        .ion_base
+        .join("M3/m3api-rest/v2/execute/MRS001MI/LstTransactions;metadata=false;maxrecs=1000;excludempty=false")
+        .map_err(|_| "Could not build the MRS001MI/LstTransactions URL.".to_owned())?;
+    url.query_pairs_mut()
+        .append_pair("MINM", program)
+        .append_pair("_rid", &Uuid::new_v4().to_string());
+    let value = ionapi_get_value(auth, url).await?;
+    parse_transaction_summaries(&value)
+}
+
+#[tauri::command]
+pub async fn prototype_m3_program_transactions(
+    app: AppHandle,
+    state: State<'_, IonApiPrototypeState>,
+    program: String,
+    refresh: Option<bool>,
+) -> Result<Vec<M3TransactionSummary>, String> {
+    let program = program.trim().to_uppercase();
+    if program.is_empty() {
+        return Err("Choose an MI program first.".into());
+    }
+    let config = current_config(&state)?;
+    let directory = table_cache_dir(&app, &config.tenant)?;
+    let cache_path = directory.join(transaction_cache_name(&program)?);
+    if !refresh.unwrap_or(false) && cache_path.is_file() {
+        let bytes = std::fs::read(cache_path)
+            .map_err(|error| format!("Could not read the cached transactions: {error}"))?;
+        return serde_json::from_slice(&bytes)
+            .map_err(|_| "The cached transaction list is unreadable. Refresh it.".to_owned());
+    }
+
+    let (_, auth) = current_context(&state)?;
+    let transactions = fetch_program_transactions(&config, &auth, &program).await?;
+    let bytes = serde_json::to_vec_pretty(&transactions)
+        .map_err(|error| format!("Could not serialize the transaction cache: {error}"))?;
+    std::fs::write(cache_path, bytes)
+        .map_err(|error| format!("Could not write the transaction cache: {error}"))?;
+    Ok(transactions)
+}
+
 #[tauri::command]
 pub async fn prototype_load_ionapi(
     app: AppHandle,
@@ -638,5 +1344,71 @@ mod tests {
             "/TENANT_DEV/M3/m3api-rest/v2/execute/MNS150MI/GetUserData;metadata=false;maxrecs=1;excludempty=false"
         );
         assert!(url.query().is_some_and(|query| query.contains("_rid=")));
+    }
+
+    #[test]
+    fn parses_program_transactions_in_response_order() {
+        let value: Value = serde_json::from_str(
+            r#"{"results":[{"records":[
+                {"TRNM":"LstByNumber","TRDS":"List customers by number"},
+                {"TRNM":"Add","TRDS":"Add customer"},
+                {"TRNM":"LstByNumber","TRDS":"Duplicate"}
+            ]}],"nrOfFailedTransactions":0,"wasTerminated":false}"#,
+        )
+        .expect("transaction response");
+        let transactions = parse_transaction_summaries(&value).expect("transactions");
+        assert_eq!(transactions.len(), 2);
+        assert_eq!(transactions[0].transaction_name, "LstByNumber");
+        assert_eq!(
+            transactions[0].description.as_deref(),
+            Some("List customers by number")
+        );
+        assert_eq!(transactions[1].transaction_name, "Add");
+    }
+
+    #[test]
+    fn caches_only_api_mvx_programs() {
+        let programs = br#"{"resultElements":{"list":[
+            {"programName":"CRS610MI","category":"API","component":"MVX","description":"Customer API"},
+            {"programName":"MMS200MI","category":"API","component":"MVX","description":"Item API"},
+            {"programName":"CRS610","category":"API","component":"MVS","description":"Wrong component"},
+            {"programName":"RPS100","category":"BATCH","component":"MVX","description":"Wrong category"}
+        ]}}"#;
+        let parsed = parse_program_summaries(programs).expect("program metadata");
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0].program_name, "CRS610MI");
+        assert_eq!(parsed[0].description.as_deref(), Some("Customer API"));
+        assert_eq!(parsed[1].program_name, "MMS200MI");
+    }
+
+    #[test]
+    fn caches_only_master_file_mvx_tables_and_columns() {
+        let tables = br#"{"resultElements":{"list":[
+            {"tableName":"OCUSMA","category":"MF","component":"MVX","description":"Customer master"},
+            {"tableName":"MITMAS","category":"MF","component":"MVX","description":"Item master"},
+            {"tableName":"CSYTAB","category":"MF","component":"MVS","description":"Not MVX"}
+        ]}}"#;
+        let parsed = parse_table_summaries(tables).expect("table metadata");
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0].table_name, "OCUSMA");
+        assert_eq!(parsed[0].description.as_deref(), Some("Customer master"));
+        assert_eq!(parsed[1].table_name, "MITMAS");
+
+        let columns: Value = serde_json::from_str(
+            r#"{"resultElements":{"list":[
+                {"columnName":"CUNO","dataType":"String","length":10,"decimal":0,"keyCount":"1","description":"Customer number"},
+                {"columnName":"CUNM","dataType":"String","length":36,"decimal":0,"keyCount":"N","description":"Customer name"},
+                {"columnName":"CUA1","dataType":"String","length":36,"decimal":0,"keyCount":"N","description":"Address line 1"}
+            ]}}"#,
+        )
+        .expect("column metadata");
+        let ocusma = parse_table_column_rows(&columns).expect("columns");
+        assert_eq!(ocusma.len(), 3);
+        assert_eq!(ocusma[0].name, "CUNO");
+        assert_eq!(ocusma[0].length.as_deref(), Some("10"));
+        assert_eq!(ocusma[0].key_count.as_deref(), Some("1"));
+        assert_eq!(ocusma[1].name, "CUNM");
+        assert_eq!(ocusma[1].length.as_deref(), Some("36"));
+        assert_eq!(ocusma[2].name, "CUA1");
     }
 }

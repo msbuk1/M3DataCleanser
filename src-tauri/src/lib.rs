@@ -89,7 +89,12 @@ pub fn run() {
             ionapi_prototype::prototype_restore_ionapi,
             ionapi_prototype::prototype_start_ionapi_auth,
             ionapi_prototype::prototype_test_ionapi_connection,
-            ionapi_prototype::prototype_forget_ionapi
+            ionapi_prototype::prototype_forget_ionapi,
+            ionapi_prototype::prototype_m3_transaction_metadata,
+            ionapi_prototype::prototype_table_catalog,
+            ionapi_prototype::prototype_table_columns,
+            ionapi_prototype::prototype_program_catalog,
+            ionapi_prototype::prototype_m3_program_transactions
         ]);
 
     #[cfg(not(debug_assertions))]
