@@ -1,5 +1,7 @@
 mod adapter;
 mod inspection;
+#[cfg(debug_assertions)]
+mod m3_prototype;
 mod model;
 
 use std::path::PathBuf;
@@ -72,11 +74,26 @@ async fn inspect_sample(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .manage(WorkerState::default())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_shell::init())
-        .invoke_handler(tauri::generate_handler![inspect_csv, inspect_sample])
+        .plugin(tauri_plugin_shell::init());
+
+    #[cfg(debug_assertions)]
+    let builder = builder
+        .manage(m3_prototype::M3PrototypeState::default())
+        .invoke_handler(tauri::generate_handler![
+            inspect_csv,
+            inspect_sample,
+            m3_prototype::prototype_open_m3_sign_in,
+            m3_prototype::prototype_test_m3_connection,
+            m3_prototype::prototype_close_m3_sign_in
+        ]);
+
+    #[cfg(not(debug_assertions))]
+    let builder = builder.invoke_handler(tauri::generate_handler![inspect_csv, inspect_sample]);
+
+    builder
         .run(tauri::generate_context!())
         .expect("error while running M3 Data Cleanser");
 }

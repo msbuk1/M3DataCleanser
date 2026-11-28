@@ -36,6 +36,18 @@ npm run slice
 
 Use **Load sample** or open any CSV. The sample intentionally contains a duplicate key, a blank key, and an overlong description so the Rust validation path is visible.
 
+## Experimental cloud M3 connection
+
+Development builds include a throwaway browser-session connection prototype:
+
+```powershell
+npm run prototype:connection
+```
+
+Enter the cloud M3 tenant URL, open the embedded sign-in window, and sign in there. **Test M3 connection** then calls `MNS150MI/GetUserData` with cookies from that webview. The password is not passed through Svelte, stored, or logged; the sign-in window is incognito and its session is discarded when closed.
+
+This is an unverified integration spike, not a production ION API authentication implementation. It is hidden in release builds. See `docs/m3-h5-sdk-api-research.md` for the supported ION API path and remaining administrator requirements.
+
 ## What the slice proved
 
 - Python reads CSV and writes canonical Parquet with an explicit `src_row` column.

@@ -1,6 +1,8 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import { open } from "@tauri-apps/plugin-dialog";
+  import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+  import { onMount } from "svelte";
 
   type ColumnInfo = { name: string; dtype: string };
   type Issue = {
@@ -19,11 +21,41 @@
     preview: Record<string, unknown>[];
     elapsed_ms: number;
   };
+  type M3Connection = {
+    connected: boolean;
+    environment: string;
+    user_id: string | null;
+    company: string | null;
+    division: string | null;
+    language: string | null;
+    date_format: string | null;
+    message: string;
+  };
 
   let inspection = $state<Inspection | null>(null);
   let busy = $state(false);
   let error = $state("");
   let activeView = $state<"preview" | "issues">("preview");
+
+  let tenantUrl = $state("");
+  let signInOpen = $state(false);
+  let connectionBusy = $state(false);
+  let connectionError = $state("");
+  let connection = $state<M3Connection | null>(null);
+
+  onMount(() => {
+    let unlisten: UnlistenFn | undefined;
+    listen("m3-sign-in-closed", () => {
+      signInOpen = false;
+      connection = null;
+      connectionError = "";
+    }).then((stop) => {
+      unlisten = stop;
+    }).catch((reason) => {
+      connectionError = String(reason);
+    });
+    return () => unlisten?.();
+  });
 
   async function run(command: "inspect_csv" | "inspect_sample", path?: string) {
     busy = true;
@@ -46,6 +78,49 @@
     });
     if (typeof selected === "string") {
       await run("inspect_csv", selected);
+    }
+  }
+
+  async function openM3SignIn(event: SubmitEvent) {
+    event.preventDefault();
+    connectionBusy = true;
+    connectionError = "";
+    connection = null;
+    try {
+      await invoke("prototype_open_m3_sign_in", { tenantUrl });
+      signInOpen = true;
+    } catch (reason) {
+      signInOpen = false;
+      connectionError = String(reason);
+    } finally {
+      connectionBusy = false;
+    }
+  }
+
+  async function testM3Connection() {
+    connectionBusy = true;
+    connectionError = "";
+    connection = null;
+    try {
+      connection = await invoke<M3Connection>("prototype_test_m3_connection");
+    } catch (reason) {
+      connectionError = String(reason);
+    } finally {
+      connectionBusy = false;
+    }
+  }
+
+  async function closeM3SignIn() {
+    connectionBusy = true;
+    connectionError = "";
+    try {
+      await invoke("prototype_close_m3_sign_in");
+      signInOpen = false;
+      connection = null;
+    } catch (reason) {
+      connectionError = String(reason);
+    } finally {
+      connectionBusy = false;
     }
   }
 
@@ -75,6 +150,49 @@
       </button>
     </div>
   </header>
+
+  {#if import.meta.env.DEV}
+    <section class="connection-prototype" aria-label="Experimental M3 connection">
+      <div class="connection-copy">
+        <p class="eyebrow">EXPERIMENTAL · CLOUD M3</p>
+        <h2>Browser-session connection</h2>
+        <p>Open the tenant’s real sign-in page, enter your M3 username and password there, then test a read-only MI request. This prototype does not store or log your password.</p>
+      </div>
+      <div class="connection-controls">
+        <form onsubmit={openM3SignIn}>
+          <label for="tenant-url">Tenant URL</label>
+          <div class="connection-form-row">
+            <input id="tenant-url" type="url" bind:value={tenantUrl} placeholder="https://your-tenant.example" required disabled={connectionBusy} />
+            <button class="primary" type="submit" disabled={connectionBusy || !tenantUrl.trim()}>
+              {signInOpen ? "Reopen sign-in" : "Open M3 sign-in"}
+            </button>
+          </div>
+        </form>
+        <div class="connection-actions">
+          <button class="secondary" onclick={testM3Connection} disabled={!signInOpen || connectionBusy}>
+            {connectionBusy ? "Testing…" : "Test M3 connection"}
+          </button>
+          {#if signInOpen}
+            <button class="text-button" onclick={closeM3SignIn} disabled={connectionBusy}>Disconnect</button>
+          {/if}
+        </div>
+        <p class="connection-note">The sign-in window is incognito. Closing it discards the browser session. This is an unverified integration spike, not production ION API authentication.</p>
+      </div>
+      {#if connectionError}
+        <div class="connection-error"><strong>Connection failed</strong><p>{connectionError}</p></div>
+      {/if}
+      {#if connection}
+        <div class="connection-result">
+          <div><span>Status</span><strong class="connected">Connected</strong></div>
+          <div><span>User</span><strong>{connection.user_id ?? "—"}</strong></div>
+          <div><span>Company</span><strong>{connection.company ?? "—"}</strong></div>
+          <div><span>Division</span><strong>{connection.division ?? "—"}</strong></div>
+          <div><span>Environment</span><code>{connection.environment}</code></div>
+          <div><span>Probe</span><code>MNS150MI/GetUserData</code></div>
+        </div>
+      {/if}
+    </section>
+  {/if}
 
   <section class="pipeline" aria-label="Processing pipeline">
     <div><span>1</span> Python reads CSV</div>
@@ -189,6 +307,25 @@
   .primary:hover:not(:disabled) { background: #1d4ed8; transform: translateY(-1px); }
   .secondary { color: #334155; background: white; border: 1px solid #dbe2ec; }
   .secondary:hover:not(:disabled) { border-color: #94a3b8; }
+  .connection-prototype { display: grid; grid-template-columns: minmax(240px, .8fr) minmax(420px, 1.2fr); gap: 20px 28px; margin-bottom: 18px; padding: 20px; border: 1px solid #c7d2fe; border-radius: 14px; background: linear-gradient(135deg, #eef2ff, #fff 65%); box-shadow: 0 8px 24px #4338ca0a; }
+  .connection-copy h2 { margin: 0 0 8px; color: #1e1b4b; font-size: 20px; letter-spacing: -.02em; }
+  .connection-copy > p:last-child { max-width: 520px; margin: 0; color: #475569; font-size: 12px; line-height: 1.65; }
+  .connection-controls label { display: block; margin-bottom: 6px; color: #334155; font-size: 11px; font-weight: 750; text-transform: uppercase; letter-spacing: .07em; }
+  .connection-form-row { display: flex; gap: 8px; }
+  .connection-form-row input { min-width: 0; flex: 1; border: 1px solid #cbd5e1; border-radius: 9px; padding: 10px 12px; color: #172033; background: #fff; font: inherit; font-size: 13px; }
+  .connection-form-row input:focus { border-color: #6366f1; outline: 3px solid #6366f120; }
+  .connection-actions { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+  .text-button { padding: 6px 0; color: #64748b; background: transparent; }
+  .text-button:hover:not(:disabled) { color: #dc2626; }
+  .connection-note { margin: 10px 0 0; color: #64748b; font-size: 11px; line-height: 1.55; }
+  .connection-error { grid-column: 1 / -1; padding: 12px 14px; border: 1px solid #fecaca; border-radius: 10px; color: #991b1b; background: #fef2f2; font-size: 12px; }
+  .connection-error p { margin: 4px 0 0; white-space: pre-wrap; }
+  .connection-result { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .connection-result > div { min-width: 0; padding: 10px 12px; border: 1px solid #e0e7ff; border-radius: 9px; background: #ffffffc9; }
+  .connection-result span { display: block; margin-bottom: 4px; color: #64748b; font-size: 9px; font-weight: 750; text-transform: uppercase; letter-spacing: .08em; }
+  .connection-result strong { color: #312e81; font-size: 13px; }
+  .connection-result strong.connected { color: #047857; }
+  .connection-result code { display: block; overflow: hidden; color: #3730a3; text-overflow: ellipsis; white-space: nowrap; }
   .pipeline { display: flex; align-items: center; gap: 12px; padding: 13px 16px; margin-bottom: 18px; border: 1px solid #e0e6ef; border-radius: 12px; background: #fff; color: #475569; font-size: 12px; }
   .pipeline div { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
   .pipeline span { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: #1d4ed8; background: #eff6ff; font-size: 10px; font-weight: 800; }
@@ -226,6 +363,8 @@
   @media (max-width: 820px) {
     main { padding: 20px 16px 36px; }
     .topbar { align-items: flex-start; flex-direction: column; }
+    .connection-prototype { grid-template-columns: 1fr; }
+    .connection-result { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .pipeline { align-items: flex-start; flex-direction: column; }
     .pipeline i { display: none; }
     .summary { grid-template-columns: repeat(2, 1fr); }

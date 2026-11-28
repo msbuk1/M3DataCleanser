@@ -14,6 +14,7 @@
     "bundle:inspect": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/inspect-bundle.ps1",
     "bundle:smoke": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/smoke-installed.ps1",
     "slice": "npm run sidecar && npm run tauri dev",
+    "prototype:connection": "npm run tauri dev",
     "tauri": "tauri"
   },
   "license": "MIT",
