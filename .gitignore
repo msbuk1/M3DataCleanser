@@ -12,3 +12,18 @@ M3_READY_*.csv
 ERRORS_*.xlsx
 MAP_*.json
 RECIPE_*.json
+
+# node / svelte / tauri
+.DS_Store
+node_modules
+/build
+/.svelte-kit
+/package
+.env
+.env.*
+!.env.example
+vite.config.js.timestamp-*
+.build/
+src-tauri/binaries/
+src-tauri/target/
+src-tauri/gen/schemas/

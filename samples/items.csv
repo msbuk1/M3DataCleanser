@@ -1,0 +1,7 @@
+ITNO,DESC,FACI,STAT
+A001,First item,100,20
+A002,Second item,100,20
+A002,Duplicate item,100,20
+A003,This description is deliberately longer than forty characters,100,20
+,Missing item number,100,20
+B001,Other facility,110,20
