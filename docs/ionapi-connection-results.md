@@ -27,7 +27,6 @@ Confirmed user context:
 ## Important fixes found during validation
 
 - The SSO server rejected a normalized redirect URI ending in `/`. Rust now sends the exact string from the `.ionapi` file.
-- A malformed CSRF token could previously produce an opaque `builder error` on the legacy browser-session path. CSRF tokens are now validated before use, with a descriptive failure.
 - The ION tenant base now keeps its trailing slash, so MI paths remain under `/ICSGDENA002_DEV/`.
 
 ## Tests
@@ -39,13 +38,20 @@ Confirmed user context:
 - extracting and expiring bearer tokens from the redirect fragment
 - OAuth error reporting
 - building the tenant-scoped ION M3 MI URL
-- the legacy CSRF header regression
+
+## Remembered connection
+
+- The app saves only the selected `.ionapi` file path in its local config.
+- A dedicated persistent WebView2 profile retains the tenant SSO cookies, so a later launch can complete the redirect without asking for credentials again.
+- The `.ionapi` file remains the single source of the client registration and secret.
+- **Forget** clears the saved path, the in-memory token, and the SSO profile.
 
 ## Security boundaries
 
 - `.ionapi` files are gitignored and must not be committed.
 - The client secret is not stored in application state, logged, or sent to the frontend.
 - The bearer token is held in memory only.
+- The SSO cookie profile is protected by the Windows user account, not by a separate application secret.
 - The prototype is compiled only in development builds.
 
 ## Remaining work

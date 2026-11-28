@@ -1,7 +1,7 @@
 //! EXPERIMENTAL PROTOTYPE: ION API OAuth using an administrator-provided
 //! `.ionapi` Authorized App registration. No credentials are persisted.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -45,6 +45,12 @@ pub struct IonApiSummary {
     pub tenant: String,
     pub ion_api_base: String,
     pub redirect_uri: String,
+    pub remembered: bool,
+}
+
+#[derive(Deserialize, Serialize)]
+struct SavedIonApi {
+    path: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -108,6 +114,99 @@ fn parse_ionapi(contents: &str) -> Result<IonApiConfig, String> {
         redirect_uri_raw: file.ru.trim().to_owned(),
         redirect_uri,
     })
+}
+
+fn saved_config_path(app: &AppHandle) -> Result<PathBuf, String> {
+    let directory = app
+        .path()
+        .app_config_dir()
+        .map_err(|error| format!("Could not resolve the app config directory: {error}"))?;
+    std::fs::create_dir_all(&directory)
+        .map_err(|error| format!("Could not create the app config directory: {error}"))?;
+    Ok(directory.join("ionapi-connection.json"))
+}
+
+fn save_ionapi_path(app: &AppHandle, path: &Path) -> Result<(), String> {
+    let destination = saved_config_path(app)?;
+    let saved = SavedIonApi {
+        path: path.to_string_lossy().into_owned(),
+    };
+    let contents = serde_json::to_vec(&saved)
+        .map_err(|error| format!("Could not serialize the ION API path: {error}"))?;
+    std::fs::write(destination, contents)
+        .map_err(|error| format!("Could not remember the ION API file path: {error}"))
+}
+
+fn read_saved_ionapi_path(app: &AppHandle) -> Result<Option<PathBuf>, String> {
+    let path = saved_config_path(app)?;
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let contents = std::fs::read_to_string(path)
+        .map_err(|error| format!("Could not read the saved ION API path: {error}"))?;
+    let saved: SavedIonApi = serde_json::from_str(&contents)
+        .map_err(|error| format!("The saved ION API path is invalid: {error}"))?;
+    Ok(Some(PathBuf::from(saved.path)))
+}
+
+fn clear_saved_ionapi_path(app: &AppHandle) -> Result<(), String> {
+    let path = saved_config_path(app)?;
+    if path.exists() {
+        std::fs::remove_file(path)
+            .map_err(|error| format!("Could not clear the saved ION API path: {error}"))?;
+    }
+    Ok(())
+}
+
+fn auth_profile_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let directory = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|error| format!("Could not resolve the auth profile directory: {error}"))?
+        .join("ionapi-auth-profile");
+    std::fs::create_dir_all(&directory)
+        .map_err(|error| format!("Could not create the auth profile directory: {error}"))?;
+    Ok(directory)
+}
+
+fn clear_auth_profile(app: &AppHandle) -> Result<(), String> {
+    let directory = auth_profile_dir(app)?;
+    match std::fs::remove_dir_all(directory) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(format!("Could not clear the ION API SSO profile: {error}")),
+    }
+}
+
+fn load_ionapi_file(path: &Path) -> Result<(IonApiConfig, String), String> {
+    let metadata = std::fs::metadata(path)
+        .map_err(|_| "The selected .ionapi file could not be read.".to_owned())?;
+    if metadata.len() > 64 * 1024 {
+        return Err("The .ionapi file is unexpectedly large.".into());
+    }
+    let contents = std::fs::read_to_string(path)
+        .map_err(|_| "The selected .ionapi file could not be read as UTF-8.".to_owned())?;
+    let config = parse_ionapi(&contents)?;
+    let source_file = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("ionapi")
+        .to_owned();
+    Ok((config, source_file))
+}
+
+fn connection_summary(
+    config: &IonApiConfig,
+    source_file: String,
+    remembered: bool,
+) -> IonApiSummary {
+    IonApiSummary {
+        source_file,
+        tenant: config.tenant.clone(),
+        ion_api_base: config.ion_base.to_string(),
+        redirect_uri: config.redirect_uri_raw.clone(),
+        remembered,
+    }
 }
 
 fn authorization_url(config: &IonApiConfig) -> Result<Url, String> {
@@ -287,34 +386,45 @@ async fn probe_ionapi(
 
 #[tauri::command]
 pub async fn prototype_load_ionapi(
+    app: AppHandle,
     state: State<'_, IonApiPrototypeState>,
     path: String,
 ) -> Result<IonApiSummary, String> {
     let path = Path::new(&path);
-    let metadata = std::fs::metadata(path)
-        .map_err(|_| "The selected .ionapi file could not be read.".to_owned())?;
-    if metadata.len() > 64 * 1024 {
-        return Err("The .ionapi file is unexpectedly large.".into());
-    }
-    let contents = std::fs::read_to_string(path)
-        .map_err(|_| "The selected .ionapi file could not be read as UTF-8.".to_owned())?;
-    let config = parse_ionapi(&contents)?;
-    let summary = IonApiSummary {
-        source_file: path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("ionapi")
-            .to_owned(),
-        tenant: config.tenant.clone(),
-        ion_api_base: config.ion_base.to_string(),
-        redirect_uri: config.redirect_uri_raw.clone(),
-    };
+    let (config, source_file) = load_ionapi_file(path)?;
+    let remembered = save_ionapi_path(&app, path).is_ok();
+    let summary = connection_summary(&config, source_file, remembered);
     *state
         .config
         .lock()
         .unwrap_or_else(|error| error.into_inner()) = Some(config);
     *state.auth.lock().unwrap_or_else(|error| error.into_inner()) = None;
     Ok(summary)
+}
+
+#[tauri::command]
+pub async fn prototype_restore_ionapi(
+    app: AppHandle,
+    state: State<'_, IonApiPrototypeState>,
+) -> Result<Option<IonApiSummary>, String> {
+    let Some(path) = read_saved_ionapi_path(&app)? else {
+        return Ok(None);
+    };
+    if !path.is_file() {
+        let _ = clear_saved_ionapi_path(&app);
+        return Err(format!(
+            "The remembered .ionapi file no longer exists: {}",
+            path.display()
+        ));
+    }
+    let (config, source_file) = load_ionapi_file(&path)?;
+    let summary = connection_summary(&config, source_file, true);
+    *state
+        .config
+        .lock()
+        .unwrap_or_else(|error| error.into_inner()) = Some(config);
+    *state.auth.lock().unwrap_or_else(|error| error.into_inner()) = None;
+    Ok(Some(summary))
 }
 
 #[tauri::command]
@@ -349,11 +459,12 @@ pub async fn prototype_start_ionapi_auth(
     let navigation_app = app.clone();
     let navigation_label = label.clone();
     let redirect_uri = config.redirect_uri.clone();
+    let profile = auth_profile_dir(&app)?;
     let window = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(auth_url))
         .title("ION API sign-in — experimental prototype")
         .inner_size(980.0, 720.0)
         .min_inner_size(680.0, 520.0)
-        .incognito(true)
+        .data_directory(profile)
         .on_navigation(move |url| {
             if !is_redirect_url(url, &redirect_uri) {
                 return true;
@@ -441,11 +552,14 @@ pub async fn prototype_forget_ionapi(
         .take();
     if let Some(label) = label {
         if let Some(window) = app.get_webview_window(&label) {
+            let _ = window.clear_all_browsing_data();
             window
                 .close()
                 .map_err(|error| format!("Could not close the ION API sign-in window: {error}"))?;
         }
     }
+    clear_saved_ionapi_path(&app)?;
+    let _ = clear_auth_profile(&app);
     Ok(())
 }
 

@@ -86,9 +86,9 @@ npm run prototype:connection
 2. Click **Connect with ION API** and finish SSO.
 3. Click **Test ION API connection**.
 
-Rust captures the bearer token in memory and calls `MNS150MI/GetUserData` through the tenant-scoped ION API route. The client secret is not stored in app state, logged, or sent to the frontend. `.ionapi` files are gitignored.
+Rust captures the bearer token in memory and calls `MNS150MI/GetUserData` through the tenant-scoped ION API route. The app remembers only the `.ionapi` path and reuses a dedicated SSO browser profile; the bearer token remains memory-only. **Forget** clears both. The client secret is not stored in app state, logged, or sent to the frontend, and `.ionapi` files are gitignored.
 
-Verified against DEV tenant `ICSGDENA002_DEV`; see `docs/ionapi-connection-results.md`. The older browser-session cookie experiment remains below the ION API panel as a legacy fallback. These prototypes are compiled only in development builds.
+Verified against DEV tenant `ICSGDENA002_DEV`; see `docs/ionapi-connection-results.md`. This prototype is compiled only in development builds.
 
 ### What the slice proved
 
