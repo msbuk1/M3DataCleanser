@@ -1,6 +1,8 @@
 mod adapter;
 mod inspection;
 #[cfg(debug_assertions)]
+mod ionapi_prototype;
+#[cfg(debug_assertions)]
 mod m3_prototype;
 mod model;
 
@@ -82,12 +84,17 @@ pub fn run() {
     #[cfg(debug_assertions)]
     let builder = builder
         .manage(m3_prototype::M3PrototypeState::default())
+        .manage(ionapi_prototype::IonApiPrototypeState::default())
         .invoke_handler(tauri::generate_handler![
             inspect_csv,
             inspect_sample,
             m3_prototype::prototype_open_m3_sign_in,
             m3_prototype::prototype_test_m3_connection,
-            m3_prototype::prototype_close_m3_sign_in
+            m3_prototype::prototype_close_m3_sign_in,
+            ionapi_prototype::prototype_load_ionapi,
+            ionapi_prototype::prototype_start_ionapi_auth,
+            ionapi_prototype::prototype_test_ionapi_connection,
+            ionapi_prototype::prototype_forget_ionapi
         ]);
 
     #[cfg(not(debug_assertions))]

@@ -31,6 +31,12 @@
     date_format: string | null;
     message: string;
   };
+  type IonApiSummary = {
+    source_file: string;
+    tenant: string;
+    ion_api_base: string;
+    redirect_uri: string;
+  };
 
   let inspection = $state<Inspection | null>(null);
   let busy = $state(false);
@@ -43,18 +49,35 @@
   let connectionError = $state("");
   let connection = $state<M3Connection | null>(null);
 
+  let ionapi = $state<IonApiSummary | null>(null);
+  let ionAuthReady = $state(false);
+  let ionBusy = $state(false);
+  let ionError = $state("");
+  let ionConnection = $state<M3Connection | null>(null);
+
   onMount(() => {
-    let unlisten: UnlistenFn | undefined;
-    listen("m3-sign-in-closed", () => {
-      signInOpen = false;
-      connection = null;
-      connectionError = "";
-    }).then((stop) => {
-      unlisten = stop;
+    let unlisteners: UnlistenFn[] = [];
+    const listeners = [
+      listen("m3-sign-in-closed", () => {
+        signInOpen = false;
+        connection = null;
+        connectionError = "";
+      }),
+      listen("ionapi-auth-complete", () => {
+        ionAuthReady = true;
+        ionError = "";
+      }),
+      listen<string>("ionapi-auth-failed", (event) => {
+        ionAuthReady = false;
+        ionError = event.payload;
+      }),
+    ];
+    Promise.all(listeners).then((stops) => {
+      unlisteners = stops;
     }).catch((reason) => {
-      connectionError = String(reason);
+      ionError = String(reason);
     });
-    return () => unlisten?.();
+    return () => unlisteners.forEach((stop) => stop());
   });
 
   async function run(command: "inspect_csv" | "inspect_sample", path?: string) {
@@ -124,6 +147,68 @@
     }
   }
 
+  async function chooseIonapi() {
+    const selected = await open({
+      multiple: false,
+      filters: [{ name: "ION API configuration", extensions: ["ionapi"] }],
+    });
+    if (typeof selected !== "string") return;
+    ionBusy = true;
+    ionError = "";
+    ionConnection = null;
+    ionAuthReady = false;
+    try {
+      ionapi = await invoke<IonApiSummary>("prototype_load_ionapi", { path: selected });
+    } catch (reason) {
+      ionapi = null;
+      ionError = String(reason);
+    } finally {
+      ionBusy = false;
+    }
+  }
+
+  async function startIonapiAuth() {
+    ionBusy = true;
+    ionError = "";
+    ionAuthReady = false;
+    ionConnection = null;
+    try {
+      await invoke("prototype_start_ionapi_auth");
+    } catch (reason) {
+      ionError = String(reason);
+    } finally {
+      ionBusy = false;
+    }
+  }
+
+  async function testIonapiConnection() {
+    ionBusy = true;
+    ionError = "";
+    ionConnection = null;
+    try {
+      ionConnection = await invoke<M3Connection>("prototype_test_ionapi_connection");
+    } catch (reason) {
+      ionError = String(reason);
+    } finally {
+      ionBusy = false;
+    }
+  }
+
+  async function forgetIonapi() {
+    ionBusy = true;
+    ionError = "";
+    try {
+      await invoke("prototype_forget_ionapi");
+      ionapi = null;
+      ionAuthReady = false;
+      ionConnection = null;
+    } catch (reason) {
+      ionError = String(reason);
+    } finally {
+      ionBusy = false;
+    }
+  }
+
   function fileName(path: string) {
     return path.split(/[\\/]/).pop() || path;
   }
@@ -152,11 +237,60 @@
   </header>
 
   {#if import.meta.env.DEV}
-    <section class="connection-prototype" aria-label="Experimental M3 connection">
+    <section class="connection-prototype ionapi-prototype" aria-label="Experimental ION API connection">
       <div class="connection-copy">
-        <p class="eyebrow">EXPERIMENTAL · CLOUD M3</p>
-        <h2>Browser-session connection</h2>
-        <p>Open the tenant’s real sign-in page, enter your M3 username and password there, then test a read-only MI request. This prototype does not store or log your password.</p>
+        <p class="eyebrow">EXPERIMENTAL · ION API</p>
+        <h2>Authorized App connection</h2>
+        <p>Choose an administrator-provided <code>.ionapi</code> file, finish SSO in the opened window, then test a read-only M3 MI call with a bearer token.</p>
+      </div>
+      <div class="connection-controls">
+        <div class="connection-actions">
+          <button class="primary" onclick={chooseIonapi} disabled={ionBusy}>
+            {ionapi ? "Change .ionapi file" : "Choose .ionapi file"}
+          </button>
+          {#if ionapi}
+            <button class="secondary" onclick={startIonapiAuth} disabled={ionBusy}>
+              {ionAuthReady ? "Reconnect with ION API" : "Connect with ION API"}
+            </button>
+            <button class="text-button" onclick={forgetIonapi} disabled={ionBusy}>Forget</button>
+          {/if}
+        </div>
+        {#if ionapi}
+          <div class="connection-result ionapi-summary">
+            <div><span>File</span><code>{ionapi.source_file}</code></div>
+            <div><span>Tenant</span><strong>{ionapi.tenant}</strong></div>
+            <div><span>SSO</span><strong>{ionAuthReady ? "Complete" : "Required"}</strong></div>
+            <div><span>ION API</span><code>{ionapi.ion_api_base}</code></div>
+            <div><span>Redirect</span><code>{ionapi.redirect_uri}</code></div>
+          </div>
+          <div class="connection-actions">
+            <button class="secondary" onclick={testIonapiConnection} disabled={!ionAuthReady || ionBusy}>
+              {ionBusy ? "Testing…" : "Test ION API connection"}
+            </button>
+          </div>
+        {/if}
+        <p class="connection-note">The client secret stays in the selected file and is not stored in app state, logged, or sent to the frontend. The access token is kept in memory only. This route still needs confirmation against your tenant’s production ION API policy.</p>
+      </div>
+      {#if ionError}
+        <div class="connection-error"><strong>ION API connection failed</strong><p>{ionError}</p></div>
+      {/if}
+      {#if ionConnection}
+        <div class="connection-result">
+          <div><span>Status</span><strong class="connected">Connected</strong></div>
+          <div><span>User</span><strong>{ionConnection.user_id ?? "—"}</strong></div>
+          <div><span>Company</span><strong>{ionConnection.company ?? "—"}</strong></div>
+          <div><span>Division</span><strong>{ionConnection.division ?? "—"}</strong></div>
+          <div><span>Environment</span><code>{ionConnection.environment}</code></div>
+          <div><span>Probe</span><code>MNS150MI/GetUserData</code></div>
+        </div>
+      {/if}
+    </section>
+
+    <section class="connection-prototype legacy-connection" aria-label="Legacy experimental M3 connection">
+      <div class="connection-copy">
+        <p class="eyebrow">LEGACY EXPERIMENT · BROWSER SESSION</p>
+        <h2>Browser-session fallback</h2>
+        <p>Older cookie-reuse experiment. Use the ION API Authorized App connection above when an <code>.ionapi</code> registration is available.</p>
       </div>
       <div class="connection-controls">
         <form onsubmit={openM3SignIn}>
@@ -308,6 +442,9 @@
   .secondary { color: #334155; background: white; border: 1px solid #dbe2ec; }
   .secondary:hover:not(:disabled) { border-color: #94a3b8; }
   .connection-prototype { display: grid; grid-template-columns: minmax(240px, .8fr) minmax(420px, 1.2fr); gap: 20px 28px; margin-bottom: 18px; padding: 20px; border: 1px solid #c7d2fe; border-radius: 14px; background: linear-gradient(135deg, #eef2ff, #fff 65%); box-shadow: 0 8px 24px #4338ca0a; }
+  .ionapi-prototype { border-color: #6ee7b7; background: linear-gradient(135deg, #ecfdf5, #fff 65%); box-shadow: 0 8px 24px #0478570a; }
+  .legacy-connection { opacity: .82; }
+  .ionapi-summary { margin-top: 12px; }
   .connection-copy h2 { margin: 0 0 8px; color: #1e1b4b; font-size: 20px; letter-spacing: -.02em; }
   .connection-copy > p:last-child { max-width: 520px; margin: 0; color: #475569; font-size: 12px; line-height: 1.65; }
   .connection-controls label { display: block; margin-bottom: 6px; color: #334155; font-size: 11px; font-weight: 750; text-transform: uppercase; letter-spacing: .07em; }

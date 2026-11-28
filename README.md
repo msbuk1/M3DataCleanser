@@ -74,17 +74,21 @@ npm run slice
 
 Use **Load sample** or open any CSV. The sample intentionally contains a duplicate key, a blank key, and an overlong description so the Rust validation path is visible.
 
-### Experimental cloud M3 connection
+### Verified ION API connection
 
-Development builds include a throwaway browser-session connection prototype:
+Development builds include an experimental ION API connection prototype:
 
 ```powershell
 npm run prototype:connection
 ```
 
-Enter the cloud M3 tenant URL, open the embedded sign-in window, and sign in there. **Test M3 connection** calls `MNS150MI/GetUserData` with cookies from that webview. The password is not passed through Svelte, stored, or logged; the sign-in window is incognito and its session is discarded when closed.
+1. Choose an administrator-provided `.ionapi` Authorized App file.
+2. Click **Connect with ION API** and finish SSO.
+3. Click **Test ION API connection**.
 
-This is an unverified integration spike, not a production ION API authentication implementation. It is hidden in release builds. See `docs/m3-h5-sdk-api-research.md` for the supported ION API path and remaining administrator requirements.
+Rust captures the bearer token in memory and calls `MNS150MI/GetUserData` through the tenant-scoped ION API route. The client secret is not stored in app state, logged, or sent to the frontend. `.ionapi` files are gitignored.
+
+Verified against DEV tenant `ICSGDENA002_DEV`; see `docs/ionapi-connection-results.md`. The older browser-session cookie experiment remains below the ION API panel as a legacy fallback. These prototypes are compiled only in development builds.
 
 ### What the slice proved
 

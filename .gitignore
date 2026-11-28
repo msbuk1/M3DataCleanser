@@ -1,5 +1,6 @@
-# local settings hold secrets and recent-file state
+# local settings and ION API registrations hold secrets
 .settings.json
+*.ionapi
 
 # python
 __pycache__/

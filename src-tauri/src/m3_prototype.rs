@@ -218,43 +218,16 @@ pub async fn prototype_open_m3_sign_in(
     Ok(())
 }
 
-#[tauri::command]
-pub async fn prototype_test_m3_connection(
-    app: AppHandle,
-    state: State<'_, M3PrototypeState>,
+async fn probe_mi_session(
+    tenant_url: Url,
+    csrf_url: Url,
+    mi_url: Url,
+    cookies: Option<reqwest::header::HeaderValue>,
 ) -> Result<M3ConnectionResult, String> {
-    let session = state
-        .session
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .clone()
-        .ok_or_else(|| "Open the M3 sign-in window first.".to_owned())?;
-    let window = app
-        .get_webview_window(&session.label)
-        .ok_or_else(|| "The M3 sign-in window is closed. Open it and sign in again.".to_owned())?;
-
-    let csrf_url = api_url(&session.tenant_url, "/m3api-rest/csrf")?;
-    let mut mi_url = api_url(
-        &session.tenant_url,
-        "/m3api-rest/v2/execute/MNS150MI/GetUserData;metadata=false;maxrecs=1;excludempty=false",
-    )?;
-    mi_url
-        .query_pairs_mut()
-        .append_pair("_rid", &Uuid::new_v4().to_string());
-
-    let cookie_window = window.clone();
-    let cookie_tenant = session.tenant_url.clone();
-    let cookie_mi_url = mi_url.clone();
-    let cookies = tauri::async_runtime::spawn_blocking(move || {
-        cookie_header(&cookie_window, &cookie_tenant, &cookie_mi_url)
-    })
-    .await
-    .map_err(|error| format!("M3 cookie inspection failed: {error}"))??;
-
     let client = http_client()?;
-    let origin = reqwest::header::HeaderValue::from_str(&environment_origin(&session.tenant_url))
+    let origin = reqwest::header::HeaderValue::from_str(&environment_origin(&tenant_url))
         .map_err(|_| "Invalid M3 environment origin.".to_owned())?;
-    let referer = reqwest::header::HeaderValue::from_str(session.tenant_url.as_str())
+    let referer = reqwest::header::HeaderValue::from_str(tenant_url.as_str())
         .map_err(|_| "Invalid M3 tenant URL.".to_owned())?;
 
     let mut csrf_request = client
@@ -277,7 +250,14 @@ pub async fn prototype_test_m3_connection(
                 .text()
                 .await
                 .map_err(|error| format!("Could not read the M3 CSRF response: {error}"))?;
-            (!token.trim().is_empty()).then(|| token.trim().to_owned())
+            let token = token.trim();
+            if token.is_empty() {
+                None
+            } else {
+                Some(reqwest::header::HeaderValue::from_str(token).map_err(|_| {
+                    "M3 returned a CSRF token that cannot be sent as an HTTP header. The session may have expired or the CSRF endpoint returned a sign-in page.".to_owned()
+                })?)
+            }
         }
         reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN => {
             return Err(
@@ -356,7 +336,7 @@ pub async fn prototype_test_m3_connection(
 
     Ok(M3ConnectionResult {
         connected: true,
-        environment: environment_origin(&session.tenant_url),
+        environment: environment_origin(&tenant_url),
         user_id: field(record, "USID").map(str::to_owned),
         company: field(record, "CONO").map(str::to_owned),
         division: field(record, "DIVI").map(str::to_owned),
@@ -364,6 +344,42 @@ pub async fn prototype_test_m3_connection(
         date_format: field(record, "DTFM").map(str::to_owned),
         message: "M3 browser session accepted by MNS150MI/GetUserData.".into(),
     })
+}
+
+#[tauri::command]
+pub async fn prototype_test_m3_connection(
+    app: AppHandle,
+    state: State<'_, M3PrototypeState>,
+) -> Result<M3ConnectionResult, String> {
+    let session = state
+        .session
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .clone()
+        .ok_or_else(|| "Open the M3 sign-in window first.".to_owned())?;
+    let window = app
+        .get_webview_window(&session.label)
+        .ok_or_else(|| "The M3 sign-in window is closed. Open it and sign in again.".to_owned())?;
+
+    let csrf_url = api_url(&session.tenant_url, "/m3api-rest/csrf")?;
+    let mut mi_url = api_url(
+        &session.tenant_url,
+        "/m3api-rest/v2/execute/MNS150MI/GetUserData;metadata=false;maxrecs=1;excludempty=false",
+    )?;
+    mi_url
+        .query_pairs_mut()
+        .append_pair("_rid", &Uuid::new_v4().to_string());
+
+    let cookie_window = window.clone();
+    let cookie_tenant = session.tenant_url.clone();
+    let cookie_mi_url = mi_url.clone();
+    let cookies = tauri::async_runtime::spawn_blocking(move || {
+        cookie_header(&cookie_window, &cookie_tenant, &cookie_mi_url)
+    })
+    .await
+    .map_err(|error| format!("M3 cookie inspection failed: {error}"))??;
+
+    probe_mi_session(session.tenant_url, csrf_url, mi_url, cookies).await
 }
 
 #[tauri::command]
@@ -385,4 +401,60 @@ pub async fn prototype_close_m3_sign_in(
     }
     let _ = app.emit(SIGN_IN_CLOSED_EVENT, ());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::thread::JoinHandle;
+    use std::time::Duration;
+
+    fn csrf_server(body: &'static str) -> (Url, JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock M3 server");
+        let address = listener.local_addr().expect("mock server address");
+        let handle = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept CSRF request");
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .expect("set read timeout");
+            let mut request = [0_u8; 8192];
+            let _ = stream.read(&mut request);
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            stream
+                .write_all(response.as_bytes())
+                .expect("write CSRF response");
+        });
+        (
+            Url::parse(&format!("http://{address}")).expect("mock tenant URL"),
+            handle,
+        )
+    }
+
+    #[test]
+    fn invalid_csrf_token_reports_a_header_problem() {
+        let (tenant_url, server) = csrf_server("bad\nvalue");
+        let csrf_url = api_url(&tenant_url, "/m3api-rest/csrf").expect("CSRF URL");
+        let mi_url = api_url(
+            &tenant_url,
+            "/m3api-rest/v2/execute/MNS150MI/GetUserData;metadata=false;maxrecs=1;excludempty=false",
+        )
+        .expect("MI URL");
+
+        let error =
+            tauri::async_runtime::block_on(probe_mi_session(tenant_url, csrf_url, mi_url, None))
+                .expect_err("invalid CSRF token must fail before the MI request");
+        server.join().expect("mock server thread");
+
+        assert!(error.contains("CSRF"), "unexpected error: {error}");
+        assert!(
+            !error.contains("builder error"),
+            "unexpected error: {error}"
+        );
+    }
 }
