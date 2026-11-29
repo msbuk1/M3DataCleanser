@@ -12,7 +12,20 @@ export type SourceRef = {
   sheet: string | null;
 };
 
-export type TenantBinding = { host: string; tenant: string; company: string };
+export type TenantBinding = {
+  host: string;
+  tenant: string;
+  company: string;
+  language: string | null;
+};
+
+export type BindingEvent = {
+  at: number;
+  action: string;
+  previous: TenantBinding | null;
+  next: TenantBinding;
+  note: string;
+};
 
 export type CustomerIdentityPolicy = {
   mode: "explicit" | "direct" | "sequence" | string;
@@ -42,6 +55,7 @@ export type ProjectManifest = {
   tenant: TenantBinding | null;
   company: string | null;
   customer_identity: CustomerIdentityPolicy | null;
+  binding_history: BindingEvent[];
   target_runs: TargetRun[];
 };
 
@@ -276,6 +290,27 @@ export type TargetField = {
   type: string;
   required: boolean;
   rule: string | null;
+  decimals?: number | null;
+  table?: string | null;
+  length_in_table?: number | null;
+};
+
+export type MetadataDrift = {
+  field: string;
+  kind: string;
+  template_value: string | null;
+  live_value: string | null;
+  severity: string;
+};
+
+export type MetadataSnapshotRef = {
+  id: string;
+  content_hash: string;
+  fetched_at: number;
+  field_count: number;
+  source_version: string | null;
+  quality: string;
+  age_seconds: number;
 };
 
 export type TargetCodeColumn = { field: string; allowed: string[] };
@@ -295,6 +330,20 @@ export type TargetContract = {
   legacy_map: Record<string, string>;
   source_doc: string;
   metadata_source: string;
+  metadata_snapshot_id?: string | null;
+  metadata_fetched_at?: number | null;
+  metadata_host?: string | null;
+  metadata_tenant?: string | null;
+  metadata_language?: string | null;
+  metadata_error?: string | null;
+  metadata_drift: MetadataDrift[];
+};
+
+export type TargetContractView = {
+  contract: TargetContract;
+  snapshot: MetadataSnapshotRef | null;
+  drift: MetadataDrift[];
+  metadata_error: string | null;
 };
 
 export type Mapping = {
@@ -324,6 +373,10 @@ export type ValidationSummary = {
   target_label: string;
   entity: string;
   metadata_source: string;
+  metadata_snapshot_id: string | null;
+  metadata_fetched_at: number | null;
+  metadata_scope: string | null;
+  metadata_error: string | null;
   rows: number;
   mapped_fields: number;
   required_fields: number;
@@ -368,3 +421,124 @@ export type ValidationExportResult = {
   files: string[];
   blocking: boolean;
 };
+
+export type MigrationMember = {
+  target_run_id: string;
+  target_id: string;
+  label: string;
+  order: number;
+  entity: string;
+  mi_program: string;
+  transaction: string;
+  metadata_source: string;
+  metadata_snapshot_id: string | null;
+  division: string | null;
+  source_linked: boolean;
+  source_state: "none" | "ok" | "stale" | "missing" | "error" | string;
+  status: "empty" | "unvalidated" | "stale" | "blocked" | "ready" | string;
+  rows: number;
+  errors: number;
+  warnings: number;
+  blocking: boolean;
+  validated_at: number | null;
+  validation_stale: boolean;
+  dependencies: string[];
+};
+
+export type CrossCheckReport = {
+  child_run_id: string;
+  child_target_id: string;
+  child_label: string;
+  parent_run_id: string | null;
+  parent_target_id: string;
+  parent_label: string;
+  parent_keys: string[];
+  child_keys: string[];
+  status: "passed" | "warned" | "failed" | "pending" | "missing-parent" | string;
+  checked_rows: number;
+  matched_rows: number;
+  orphan_rows: number;
+  missing_key_rows: number;
+  message: string;
+  issues_truncated: boolean;
+  issues: ValidationIssue[];
+};
+
+export type MigrationSetSnapshot = {
+  members: MigrationMember[];
+  reports: CrossCheckReport[];
+  checks_stale: boolean;
+  checked_at: number | null;
+  errors: number;
+  warnings: number;
+  declarations: number;
+  ready_targets: number;
+};
+
+export type IonConnectionSummary = {
+  source_file: string;
+  source_path: string;
+  app_name: string;
+  host: string;
+  tenant: string;
+  grant_type: string;
+  service_account: boolean;
+  remembered: boolean;
+  client_id_hint: string;
+};
+
+export type IonConnectionStatus = {
+  loaded: boolean;
+  connected: boolean;
+  summary: IonConnectionSummary | null;
+  user_id: string | null;
+  company: string | null;
+  division: string | null;
+  language: string | null;
+  date_format: string | null;
+  expires_in: number | null;
+  message: string;
+};
+
+export type MetadataTargetStatus = {
+  target_run_id: string | null;
+  target_id: string;
+  label: string;
+  program: string;
+  transaction: string;
+  division: string | null;
+  language: string;
+  source: "mi" | "template" | "unavailable" | string;
+  snapshot: MetadataSnapshotRef | null;
+  error: string | null;
+  template_field_count: number;
+};
+
+export type MetadataStatus = {
+  binding: TenantBinding | null;
+  connection_host: string | null;
+  connection_tenant: string | null;
+  scope_matches: boolean;
+  targets: MetadataTargetStatus[];
+  message: string;
+};
+
+export type MetadataRefreshTargetResult = {
+  target_run_id: string;
+  target_id: string;
+  label: string;
+  division: string | null;
+  status: "refreshed" | "unchanged" | "error" | string;
+  snapshot: MetadataSnapshotRef | null;
+  message: string;
+};
+
+export type MetadataRefreshResult = {
+  refreshed_at: number;
+  results: MetadataRefreshTargetResult[];
+  refreshed: number;
+  unchanged: number;
+  errors: number;
+};
+
+export type MetadataClearResult = { removed: boolean; removed_files: number };

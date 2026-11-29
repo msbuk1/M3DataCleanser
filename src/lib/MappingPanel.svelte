@@ -11,6 +11,7 @@
     SourceProfile,
     SourceStatus,
     TargetContract,
+    TargetContractView,
     TargetRun,
     TargetSummary,
     ValidationExportResult,
@@ -25,6 +26,7 @@
     run: TargetRun;
     target?: TargetSummary;
     company: string;
+    boundCompany?: string | null;
     sourceStatus: SourceStatus | null;
     onclose: () => void;
     onproject: (project: ProjectSnapshot) => void;
@@ -32,12 +34,22 @@
     onreference?: (targetId: string, field: string) => void;
   };
 
-  let { run, target, company: projectCompany, sourceStatus, onclose, onproject, onnotice, onreference }: Props =
-    $props();
+  let {
+    run,
+    target,
+    company: projectCompany,
+    boundCompany = null,
+    sourceStatus,
+    onclose,
+    onproject,
+    onnotice,
+    onreference,
+  }: Props = $props();
 
   const PAGE_SIZE = 50;
 
   let contract = $state<TargetContract | null>(null);
+  let contractView = $state<TargetContractView | null>(null);
   let profile = $state<SourceProfile | null>(null);
   let mapping = $state<Mapping | null>(null);
   let customerPolicy = $state<CustomerIdentityPolicy | null>(null);
@@ -100,8 +112,11 @@
     busy = true;
     error = "";
     try {
-      const [loadedContract, loadedProfile, loadedMapping, snapshot, policy] = await Promise.all([
-        invoke<TargetContract>("target_contract", { targetId: run.target_id }),
+      const [loadedView, loadedProfile, loadedMapping, snapshot, policy] = await Promise.all([
+        invoke<TargetContractView>("target_contract", {
+          targetId: run.target_id,
+          targetRunId: run.id,
+        }),
         invoke<SourceProfile>("source_profile", { targetRunId: run.id }).catch(() => null),
         invoke<Mapping>("mapping_get", { targetRunId: run.id }),
         invoke<ValidationSnapshot>("validation_get", { targetRunId: run.id }).catch(() => ({
@@ -110,12 +125,14 @@
         })),
         invoke<CustomerIdentityPolicy | null>("customer_policy_get").catch(() => null),
       ]);
+      const loadedContract = loadedView.contract;
+      contractView = loadedView;
       contract = loadedContract;
       profile = loadedProfile;
       mapping = loadedMapping;
       validation = snapshot.summary;
       validationStale = snapshot.stale;
-      company = projectCompany;
+      company = boundCompany ?? projectCompany;
       division = run.division ?? "";
       const effectivePolicy =
         policy ??
@@ -222,7 +239,7 @@
     try {
       const project = await invoke<ProjectSnapshot>("project_set_context", {
         targetRunId: run.id,
-        company: company.trim() || null,
+        company: (boundCompany ?? company).trim() || null,
         division: division.trim() || null,
       });
       contextDirty = false;
@@ -396,11 +413,13 @@
 
     <div class="context-bar">
       <label class="ctx">
-        <span>Company (CONO)</span>
+        <span>Company (CONO){boundCompany ? " · bound" : ""}</span>
         <input
           maxlength="3"
-          value={company}
+          value={boundCompany ?? company}
           placeholder="001"
+          disabled={Boolean(boundCompany)}
+          title={boundCompany ? "Change the project binding in Settings." : undefined}
           oninput={(event) => {
             company = event.currentTarget.value.toUpperCase();
             contextDirty = true;
@@ -479,11 +498,31 @@
       {/if}
 
       <span class="context-spacer"></span>
-      <span class="offline-chip" title="Template fields are the offline contract. Live MI metadata arrives in Slice 6.">
-        Offline template contract
-      </span>
+      {#if contract?.metadata_source === "mi"}
+        <span class="live-chip" title={contract.metadata_snapshot_id ?? ""}>
+          Live MI input · {contract.metadata_snapshot_id?.slice(0, 10)}…
+        </span>
+      {:else}
+        <span class="offline-chip" title={contract?.metadata_error ?? "Live metadata is not cached for this scope."}>
+          Curated template contract
+        </span>
+      {/if}
     </div>
 
+    {#if contractView?.metadata_error}
+      <div class="banner warn">
+        <strong>Live metadata unavailable</strong>
+        <span>{contractView.metadata_error} Validation uses the curated template until the cache is refreshed.</span>
+      </div>
+    {:else if contract?.metadata_source === "mi"}
+      <div class="metadata-line">
+        <span class="live-chip">MI input snapshot</span>
+        <span>{contract.metadata_snapshot_id?.slice(0, 12)}…</span>
+        {#if contract.metadata_drift.length > 0}
+          <span>{contract.metadata_drift.length} advisory template difference(s)</span>
+        {/if}
+      </div>
+    {/if}
     {#if sourceStale}
       <div class="banner warn">
         <strong>Source changed</strong>
@@ -654,6 +693,8 @@
                 <dl>
                   <dt>Type</dt><dd>{selected.type}</dd>
                   <dt>Length</dt><dd>{selected.len ?? "—"}</dd>
+                  <dt>Decimals</dt><dd>{selected.decimals ?? "—"}</dd>
+                  <dt>Table</dt><dd>{selected.table ?? "—"}{selected.length_in_table ? ` · ${selected.length_in_table}` : ""}</dd>
                   <dt>Required</dt><dd>{selected.required ? "Yes" : "No"}</dd>
                   <dt>Key</dt><dd>{contract?.keys.includes(selected.name) ? "Yes" : "No"}</dd>
                   <dt>Default</dt><dd>{fieldDefault(selected.name) || "—"}</dd>
@@ -840,13 +881,29 @@
   .context-spacer {
     flex: 1;
   }
-  .offline-chip {
+  .offline-chip,
+  .live-chip {
     padding: 3px 7px;
     border-radius: 999px;
     color: #92400e;
     background: #fef3c7;
     font-size: 7.5px;
     font-weight: 700;
+  }
+  .live-chip {
+    color: #065f46;
+    background: #d1fae5;
+  }
+  .metadata-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 18px;
+    border-bottom: 1px solid #eef2f7;
+    color: #475569;
+    background: #f0fdf4;
+    font-size: 8px;
   }
   .banner {
     display: flex;
@@ -1294,7 +1351,8 @@
     .body {
       grid-template-columns: minmax(0, 1fr) minmax(320px, 0.9fr);
     }
-    .offline-chip {
+    .offline-chip,
+    .live-chip {
       display: none;
     }
   }

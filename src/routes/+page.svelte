@@ -4,15 +4,18 @@
   import { onMount } from "svelte";
 
   import MappingPanel from "$lib/MappingPanel.svelte";
+  import MigrationSet from "$lib/MigrationSet.svelte";
   import PlanPanel from "$lib/PlanPanel.svelte";
+  import SettingsPanel from "$lib/SettingsPanel.svelte";
   import SourcePanel from "$lib/SourcePanel.svelte";
   import type {
+    MigrationSetSnapshot,
     ProjectSnapshot,
     RecentProject,
     SourceLinkResult,
     SourceStatus,
     SourceStatusCheck,
-    TargetContract,
+    TargetContractView,
     TargetRun,
     TargetSummary,
   } from "$lib/workbench-types";
@@ -61,10 +64,12 @@
   let selectedMappingRunId = $state("");
   let referenceTargetId = $state("");
   let referenceField = $state("");
-  let referenceContract = $state<TargetContract | null>(null);
+  let referenceView = $state<TargetContractView | null>(null);
   let referenceQuery = $state("");
   let referenceLoading = $state(false);
   let sourceStatuses = $state<Record<string, SourceStatus>>({});
+  let migrationSet = $state<MigrationSetSnapshot | null>(null);
+  let checkingSet = $state(false);
 
   let runs = $derived([...(project?.manifest.target_runs ?? [])].sort((a, b) => a.order - b.order));
   let availableTargets = $derived(
@@ -74,7 +79,7 @@
   let selectedPlanRun = $derived(runs.find((run) => run.id === selectedPlanRunId) ?? null);
   let selectedMappingRun = $derived(runs.find((run) => run.id === selectedMappingRunId) ?? null);
   let referenceFields = $derived(
-    (referenceContract?.fields ?? []).filter((field) => {
+    (referenceView?.contract.fields ?? []).filter((field) => {
       const needle = referenceQuery.trim().toLowerCase();
       if (!needle) return true;
       return `${field.name} ${field.desc}`.toLowerCase().includes(needle);
@@ -83,6 +88,7 @@
 
   $effect(() => {
     if (page === "reference" && referenceTargetId) {
+      void project?.manifest.updated_at;
       void loadReference(referenceTargetId);
     }
   });
@@ -90,7 +96,11 @@
   async function loadReference(targetId: string) {
     referenceLoading = true;
     try {
-      referenceContract = await invoke<TargetContract>("target_contract", { targetId });
+      const run = runs.find((entry) => entry.target_id === targetId);
+      referenceView = await invoke<TargetContractView>("target_contract", {
+        targetId,
+        targetRunId: run?.id ?? null,
+      });
     } catch (reason) {
       error = String(reason);
     } finally {
@@ -100,9 +110,19 @@
 
   function referenceCodeValues(fieldName: string): string {
     return (
-      referenceContract?.code_columns.find((column) => column.field === fieldName)?.allowed.join(", ") ??
-      "—"
+      referenceView?.contract.code_columns
+        .find((column) => column.field === fieldName)
+        ?.allowed.join(", ") ?? "—"
     );
+  }
+
+  function snapshotAge(view: TargetContractView | null): string {
+    const seconds = view?.snapshot?.age_seconds;
+    if (seconds === undefined || seconds === null) return "";
+    if (seconds < 60) return "just now";
+    if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
+    if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
+    return `${Math.floor(seconds / 86400)}d ago`;
   }
 
   $effect(() => {
@@ -142,6 +162,20 @@
     }
     if (project) {
       await checkSources();
+      await loadMigrationSet();
+    }
+  }
+
+  async function loadMigrationSet() {
+    if (!project) {
+      migrationSet = null;
+      return;
+    }
+    try {
+      migrationSet = await invoke<MigrationSetSnapshot>("migration_set_get");
+    } catch (reason) {
+      migrationSet = null;
+      error = String(reason);
     }
   }
 
@@ -167,6 +201,7 @@
       selectedPlanRunId = "";
       selectedMappingRunId = "";
       sourceStatuses = {};
+      migrationSet = null;
       await refreshRecent();
       notice = "Project created.";
     });
@@ -182,8 +217,10 @@
       selectedPlanRunId = "";
       selectedMappingRunId = "";
       sourceStatuses = {};
+      migrationSet = null;
       await refreshRecent();
       await checkSources();
+      await loadMigrationSet();
       notice = "Project opened.";
     });
   }
@@ -203,6 +240,7 @@
     selectedPlanRunId = "";
     selectedMappingRunId = "";
     sourceStatuses = {};
+    migrationSet = null;
     notice = "Project closed.";
   }
 
@@ -213,6 +251,7 @@
         targetId: selectedTarget,
       });
       await refreshRecent();
+      await loadMigrationSet();
       notice = "Target added to the project.";
     });
   }
@@ -265,6 +304,7 @@
       project = result.project;
       selectedRunId = targetRun.id;
       await checkSources();
+      await loadMigrationSet();
       notice = "Source linked and profiled.";
     });
   }
@@ -285,6 +325,50 @@
     selectedRunId = "";
     selectedPlanRunId = "";
     selectedMappingRunId = targetRun.id;
+  }
+
+  function openFromSet(targetRun: TargetRun) {
+    if (targetRun.source) {
+      openMapping(targetRun);
+    } else {
+      openSource(targetRun);
+    }
+  }
+
+  async function checkMigrationSet() {
+    checkingSet = true;
+    error = "";
+    notice = "";
+    try {
+      const result = await invoke<MigrationSetSnapshot>("migration_set_check");
+      migrationSet = result;
+      const failed = result.reports.filter((report) => report.status === "failed").length;
+      const warned = result.reports.filter(
+        (report) => report.status === "warned" || report.status === "missing-parent",
+      ).length;
+      const pending = result.reports.filter((report) => report.status === "pending").length;
+      notice = failed
+        ? `Cross-checks finished: ${failed} failing dependency(ies). Fix the orphan rows before approval.`
+        : `Cross-checks finished: ${result.reports.length - warned - pending} passed, ${warned} with warnings, ${pending} pending.`;
+    } catch (reason) {
+      error = String(reason);
+    } finally {
+      checkingSet = false;
+    }
+  }
+
+  async function removeTargetRun(targetRun: TargetRun) {
+    await run(async () => {
+      project = await invoke<ProjectSnapshot>("project_remove_target", {
+        targetRunId: targetRun.id,
+      });
+      if (selectedRunId === targetRun.id) selectedRunId = "";
+      if (selectedPlanRunId === targetRun.id) selectedPlanRunId = "";
+      if (selectedMappingRunId === targetRun.id) selectedMappingRunId = "";
+      await checkSources();
+      await loadMigrationSet();
+      notice = `${targetRun.label} removed from the project.`;
+    });
   }
 
   function sourceState(targetRun: TargetRun): SourceStatus | null {
@@ -392,7 +476,7 @@
           </div>
           <div class="project-stats">
             <div><strong>{runs.length}</strong><span>targets</span></div>
-            <div><strong>{runs.filter((run) => run.status === "approved").length}</strong><span>approved</span></div>
+            <div><strong>{migrationSet?.ready_targets ?? 0}</strong><span>validated</span></div>
             <div><strong>{project.manifest.company ?? "Unset"}</strong><span>company</span></div>
             <div><strong>{project.manifest.tenant ? "Bound" : "Unbound"}</strong><span>tenant</span></div>
           </div>
@@ -476,6 +560,16 @@
             </div>
           {/if}
         </section>
+
+        <MigrationSet
+          snapshot={migrationSet}
+          {runs}
+          busy={busy}
+          checking={checkingSet}
+          oncheck={checkMigrationSet}
+          onopen={openFromSet}
+          onremove={removeTargetRun}
+        />
       {:else}
         <section class="welcome">
           <div class="welcome-copy">
@@ -525,7 +619,7 @@
       <section class="surface-head">
         <p class="eyebrow">REFERENCE</p>
         <h1>MI target contracts</h1>
-        <p>Read-only field metadata from the curated catalogue. Live MI metadata arrives in Slice 6; this offline snapshot cannot approve or upload.</p>
+        <p>Read-only MI input metadata. A bound project uses its cached live snapshot; otherwise the curated offline template is shown. Neither approves or uploads.</p>
       </section>
 
       <div class="reference-toolbar">
@@ -535,26 +629,58 @@
           {/each}
         </select>
         <input bind:value={referenceQuery} placeholder="Filter fields…" aria-label="Filter reference fields" />
-        {#if referenceContract}
+        {#if referenceView}
           <span class="reference-meta">
-            {referenceContract.mi_program} / {referenceContract.transaction}
-            <span class="dot">·</span>{referenceContract.entity}
-            <span class="dot">·</span>{referenceContract.fields.length} fields
-            <span class="dot">·</span>{referenceContract.metadata_source}
+            {referenceView.contract.mi_program} / {referenceView.contract.transaction}
+            <span class="dot">·</span>{referenceView.contract.entity}
+            <span class="dot">·</span>{referenceView.contract.fields.length} fields
           </span>
+          <span class="source-chip" class:live={referenceView.contract.metadata_source === "mi"}>
+            {referenceView.contract.metadata_source === "mi" ? "Live MI input" : "Curated template"}
+          </span>
+          {#if referenceView.snapshot}
+            <span class="snapshot-meta">
+              Snapshot {referenceView.snapshot.id.slice(0, 10)}… · {snapshotAge(referenceView)} · {referenceView.snapshot.quality}
+            </span>
+          {/if}
         {/if}
       </div>
 
+      {#if referenceView?.metadata_error}
+        <div class="banner warn">
+          <strong>Metadata snapshot unavailable</strong>
+          <span>{referenceView.metadata_error} Refresh or clear the cache in Settings.</span>
+        </div>
+      {/if}
+
       {#if referenceLoading}
         <div class="empty"><strong>Loading contract…</strong></div>
-      {:else if referenceContract}
+      {:else if referenceView}
+        {#if referenceView.drift.length > 0}
+          <details class="drift">
+            <summary>{referenceView.drift.length} advisory template difference(s)</summary>
+            <ul>
+              {#each referenceView.drift as drift}
+                <li>
+                  <strong>{drift.field}</strong>
+                  <span>{drift.kind.replaceAll("_", " ")}</span>
+                  {#if drift.template_value !== null}<code>template {drift.template_value}</code>{/if}
+                  {#if drift.live_value !== null}<code>live {drift.live_value}</code>{/if}
+                </li>
+              {/each}
+            </ul>
+          </details>
+        {/if}
         <div class="reference-table-wrap">
           <table class="reference-table">
             <thead>
               <tr>
                 <th>Field</th>
                 <th>Description</th>
+                <th>Type</th>
                 <th class="num">Len</th>
+                <th class="num">Dec</th>
+                <th>Table</th>
                 <th>Req</th>
                 <th>Key</th>
                 <th>Default</th>
@@ -569,10 +695,13 @@
                 >
                   <td><strong>{field.name}</strong></td>
                   <td>{field.desc || "—"}</td>
+                  <td>{field.type}</td>
                   <td class="num">{field.len ?? "—"}</td>
+                  <td class="num">{field.decimals ?? "—"}</td>
+                  <td>{field.table ?? "—"}{field.length_in_table !== null ? ` · ${field.length_in_table}` : ""}</td>
                   <td>{field.required ? "Yes" : "No"}</td>
-                  <td>{referenceContract.keys.includes(field.name) ? "Yes" : "No"}</td>
-                  <td>{referenceContract.defaults[field.name] ?? "—"}</td>
+                  <td>{referenceView.contract.keys.includes(field.name) ? "Yes" : "No"}</td>
+                  <td>{referenceView.contract.defaults[field.name] ?? "—"}</td>
                   <td class="codes">{referenceCodeValues(field.name)}</td>
                 </tr>
               {/each}
@@ -599,29 +728,21 @@
       <section class="surface-head">
         <p class="eyebrow">SETTINGS</p>
         <h1>Workbench settings</h1>
-        <p>The tenant connection is app-level configuration, not a migration step. It is bound to a project’s tenant and company.</p>
+        <p>The tenant connection is app-level configuration, not a migration step. A project binds to one ION host, tenant, and company; divisions stay per target run.</p>
       </section>
-      <div class="settings-grid">
-        <article class="settings-card">
-          <div class="settings-head"><h2>Tenant connection</h2><span class="planned">Slice 6</span></div>
-          <p>The release path uses an administrator-provided backend-service <code>.ionapi</code>. Tenant, company, default division, metadata refresh, and cache controls will live here.</p>
-          {#if import.meta.env.DEV}
-            <a class="text-link" href="/prototype/connection">Open the development SSO prototype →</a>
-          {/if}
-        </article>
-        <article class="settings-card">
-          <div class="settings-head"><h2>Metadata cache</h2><span class="planned">Slice 6</span></div>
-          <p>Tenant/company-scoped snapshots will be kept for offline preparation and cleared explicitly. Approval will require a snapshot.</p>
-        </article>
-        <article class="settings-card">
-          <div class="settings-head"><h2>Diagnostics</h2><span class="planned">Slice 10</span></div>
-          <p>Metadata-only logs and an opt-in, redacted support bundle. No secrets, tokens, request bodies, or row data.</p>
-        </article>
-        <article class="settings-card">
-          <div class="settings-head"><h2>About</h2><span class="version">0.1.0</span></div>
-          <p><strong>M3 Migration Workbench</strong> is the Tauri product direction. The legacy Python application remains the parity reference oracle.</p>
-        </article>
-      </div>
+      <SettingsPanel
+        {project}
+        onproject={(snapshot) => {
+          project = snapshot;
+          void checkSources();
+          void loadMigrationSet();
+        }}
+        onnotice={(message) => (notice = message)}
+        onerror={(message) => (error = message)}
+      />
+      {#if import.meta.env.DEV}
+        <p class="dev-link"><a class="text-link" href="/prototype/connection">Open the development-only SSO prototype →</a></p>
+      {/if}
     {/if}
   </main>
 
@@ -634,6 +755,7 @@
       onproject={(snapshot) => {
         project = snapshot;
         void checkSources();
+        void loadMigrationSet();
       }}
       onnotice={(message) => (notice = message)}
     />
@@ -645,7 +767,10 @@
       target={targetFor(selectedPlanRun)}
       sourceStatus={sourceState(selectedPlanRun)}
       onclose={() => (selectedPlanRunId = "")}
-      onproject={(snapshot) => (project = snapshot)}
+      onproject={(snapshot) => {
+        project = snapshot;
+        void loadMigrationSet();
+      }}
       onnotice={(message) => (notice = message)}
     />
   {/if}
@@ -655,9 +780,13 @@
       run={selectedMappingRun}
       target={targetFor(selectedMappingRun)}
       company={project?.manifest.company ?? ""}
+      boundCompany={project?.manifest.tenant?.company ?? null}
       sourceStatus={sourceState(selectedMappingRun)}
       onclose={() => (selectedMappingRunId = "")}
-      onproject={(snapshot) => (project = snapshot)}
+      onproject={(snapshot) => {
+        project = snapshot;
+        void loadMigrationSet();
+      }}
       onnotice={(message) => (notice = message)}
       onreference={(targetId, field) => {
         selectedMappingRunId = "";
@@ -859,6 +988,11 @@
     border: 1px solid #a7f3d0;
     color: #065f46;
     background: #ecfdf5;
+  }
+  .banner.warn {
+    border: 1px solid #fde68a;
+    color: #92400e;
+    background: #fffbeb;
   }
   .body {
     width: 100%;
@@ -1339,6 +1473,56 @@
     color: #64748b;
     font-size: 9px;
   }
+  .source-chip {
+    padding: 3px 7px;
+    border: 1px solid #fde68a;
+    border-radius: 999px;
+    color: #92400e;
+    background: #fffbeb;
+    font-size: 8px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .source-chip.live {
+    border-color: #a7f3d0;
+    color: #065f46;
+    background: #ecfdf5;
+  }
+  .snapshot-meta {
+    color: #64748b;
+    font-size: 8px;
+  }
+  .drift {
+    margin-top: 10px;
+    padding: 8px 10px;
+    border: 1px solid #fde68a;
+    border-radius: 8px;
+    color: #92400e;
+    background: #fffbeb;
+    font-size: 9px;
+  }
+  .drift summary {
+    cursor: pointer;
+    font-weight: 800;
+  }
+  .drift ul {
+    display: grid;
+    gap: 3px;
+    margin: 7px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .drift li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+  .drift code {
+    color: #78350f;
+    font-size: 8px;
+  }
   .reference-table-wrap {
     max-height: 390px;
     margin-top: 10px;
@@ -1429,45 +1613,14 @@
     font-size: 8px;
     font-weight: 850;
   }
-  .surface-card p,
-  .settings-card p {
+  .surface-card p {
     margin: 0;
     color: #64748b;
     font-size: 10px;
     line-height: 1.55;
   }
-  .settings-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-    margin-top: 18px;
-  }
-  .settings-card {
-    padding: 18px;
-    border: 1px solid #dce4ef;
-    border-radius: 12px;
-    background: #fff;
-  }
-  .settings-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    margin-bottom: 7px;
-  }
-  .settings-head h2 {
-    margin: 0;
-    font-size: 14px;
-  }
-  .version {
-    color: #94a3b8;
-    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-    font-size: 8px;
-  }
-  .settings-card code {
-    color: #3730a3;
-    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-    font-size: 9px;
+  .dev-link {
+    margin-top: 10px;
   }
   .text-link {
     display: inline-block;
@@ -1511,7 +1664,6 @@
       padding: 0 8px;
     }
     .surface-grid,
-    .settings-grid,
     .meta-grid {
       grid-template-columns: 1fr;
     }

@@ -294,6 +294,8 @@ Each slice is end-to-end: domain, persistence, UI, and tests. Slices can be deve
 
 ### Slice 5 — Migration set and cross-target checks
 
+**Status:** locally implemented, packaged, and exercised through the Tauri app; see `docs/slice5-results.md`. Approval remains Slice 8; live metadata and tenant-scoped checks remain Slice 6.
+
 **Outcome:** A consultant prepares multiple targets in one project, sees them as pipelines in series, and knows which dependencies and cross-checks block a target.
 
 **Build**
@@ -320,6 +322,8 @@ Each slice is end-to-end: domain, persistence, UI, and tests. Slices can be deve
 ### Slice 6 — Tenant connection and live metadata
 
 **Outcome:** A consultant connects with an administrator-provided backend-service `.ionapi`, sees tenant/company/division context, refreshes MI input metadata, and can prepare offline from a cached snapshot.
+
+**Status:** locally implemented, packaged, and exercised with a cached MI snapshot; see `docs/slice6-results.md`. A real tenant refresh is blocked until a backend-service `.ionapi` is supplied; the available development files only permit authorization-code SSO. MDP browsing remains advisory/development-only; MI input metadata is authoritative. Approval and upload gates remain Slice 8/9.
 
 **Build**
 
@@ -551,4 +555,6 @@ Each slice is end-to-end: domain, persistence, UI, and tests. Slices can be deve
 2. Slice 2 is locally implemented; see `docs/slice2-results.md`. Source intake, raw profiling, paging, and hash/relink are green.
 3. Slice 3 is locally implemented; see `docs/slice3-results.md`. The plan, recipes, conversion tables, column trace, and plan cache are green.
 4. Slice 4 is locally implemented; see `docs/slice4-results.md`. Mapping, context, customer identity, validation, ERRORS/Audit export, and the Reference contract browser are green.
-5. Start Slice 5: the migration set, load order, staleness, and cross-target checks. Keep `/prototype/connection` development-only; it is not the release shell.
+5. Slice 5 is locally implemented; see `docs/slice5-results.md`. The migration-set canvas, load order, dependency checks, staleness, and explicit target removal are green.
+6. Slice 6 is locally implemented; see `docs/slice6-results.md`. Backend-service authentication, tenant/company binding, MI input snapshots, scoped offline cache, and Reference/Settings surfaces are green. Live tenant capture waits for an administrator-provided backend-service `.ionapi`. Keep `/prototype/connection` development-only; it is not the release shell.
+7. Start Slice 7 (read-only M3 record lookup) when the backend-service credential and tenant read transactions are confirmed. Keep the approval gate in Slice 8 and upload in Slice 9.

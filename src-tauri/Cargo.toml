@@ -23,7 +23,7 @@ regex = "1"
 polars = { version = "0.55", features = ["parquet", "json"] }
 tokio = { version = "1", features = ["time", "sync", "macros"] }
 uuid = { version = "1", features = ["v4"] }
-reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "charset"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "charset", "form"] }
 url = "2"
 
 [profile.release]

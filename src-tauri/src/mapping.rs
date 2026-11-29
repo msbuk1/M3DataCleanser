@@ -64,6 +64,15 @@ fn mapping_file(project: &Project, run_id: &str) -> PathBuf {
     project.folder().join(MAPPING_DIR).join(format!("{run_id}.json"))
 }
 
+pub(crate) fn remove_mapping(project: &Project, run_id: &str) -> Result<(), String> {
+    let path = mapping_file(project, run_id);
+    if path.is_file() {
+        fs::remove_file(&path)
+            .map_err(|error| format!("Could not remove the field mapping: {error}"))?;
+    }
+    Ok(())
+}
+
 pub(crate) fn read_mapping(project: &Project, run_id: &str) -> Result<Mapping, String> {
     let path = mapping_file(project, run_id);
     if !path.is_file() {
@@ -243,12 +252,6 @@ async fn source_columns_for_run(
         .collect())
 }
 
-fn run_from_state(state: &ProjectState, run_id: &str) -> Result<TargetRun, String> {
-    let guard = state.0.lock().unwrap_or_else(|error| error.into_inner());
-    let project = guard.as_ref().ok_or("No project is open.")?;
-    project.target_run(run_id).cloned()
-}
-
 #[tauri::command]
 pub fn mapping_get(
     project_state: State<'_, ProjectState>,
@@ -270,8 +273,16 @@ pub async fn mapping_suggest(
     workers: State<'_, WorkerState>,
     target_run_id: String,
 ) -> Result<Mapping, String> {
-    let run = run_from_state(&project_state, &target_run_id)?;
-    let contract = contract::load_contract(&app, &run.target_id)?;
+    let (run, contract) = {
+        let guard = project_state
+            .0
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let project = guard.as_ref().ok_or("No project is open.")?;
+        let run = project.target_run(&target_run_id)?.clone();
+        let contract = contract::contract_for(&app, project, &run)?;
+        (run, contract)
+    };
     let source_columns = source_columns_for_run(&app, &workers, &run).await?;
     Ok(Mapping {
         schema_version: SCHEMA_VERSION,
@@ -290,8 +301,16 @@ pub async fn mapping_save(
     target_run_id: String,
     mut mapping: Mapping,
 ) -> Result<MappingSaveResult, String> {
-    let run = run_from_state(&project_state, &target_run_id)?;
-    let contract = contract::load_contract(&app, &run.target_id)?;
+    let (run, contract) = {
+        let guard = project_state
+            .0
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let project = guard.as_ref().ok_or("No project is open.")?;
+        let run = project.target_run(&target_run_id)?.clone();
+        let contract = contract::contract_for(&app, project, &run)?;
+        (run, contract)
+    };
     let source_columns = source_columns_for_run(&app, &workers, &run).await?;
     let source_set: HashSet<String> = source_columns.into_iter().collect();
 

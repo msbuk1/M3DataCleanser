@@ -5,8 +5,10 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use tauri::AppHandle;
+use tauri::{AppHandle, State};
 
+use crate::metadata::{MetadataDrift, MetadataSnapshotRef};
+use crate::project::{Project, ProjectState, TargetRun};
 use crate::targets;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -22,12 +24,30 @@ pub struct TargetField {
     pub required: bool,
     #[serde(default)]
     pub rule: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decimals: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length_in_table: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TargetCodeColumn {
     pub field: String,
     pub allowed: Vec<String>,
+}
+
+/// A declared parent/child relationship executed by the migration set.
+///
+/// The child row must reference a parent row whose `parent_keys` values equal
+/// the child's `child_keys` values in the same positions. The key names can
+/// differ (PDS001 `PRNO` is checked against MMS200 Basic `ITNO`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TargetCrossCheck {
+    pub parent: String,
+    pub parent_keys: Vec<String>,
+    pub child_keys: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -43,6 +63,8 @@ pub struct TargetContract {
     pub defaults: BTreeMap<String, String>,
     pub code_columns: Vec<TargetCodeColumn>,
     #[serde(default)]
+    pub cross_checks: Vec<TargetCrossCheck>,
+    #[serde(default)]
     pub autonumber: bool,
     #[serde(default)]
     pub legacy_map: BTreeMap<String, String>,
@@ -50,6 +72,28 @@ pub struct TargetContract {
     pub source_doc: String,
     #[serde(default)]
     pub metadata_source: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata_snapshot_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata_fetched_at: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata_host: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata_tenant: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata_language: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata_error: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub metadata_drift: Vec<MetadataDrift>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TargetContractView {
+    pub contract: TargetContract,
+    pub snapshot: Option<MetadataSnapshotRef>,
+    pub drift: Vec<MetadataDrift>,
+    pub metadata_error: Option<String>,
 }
 
 impl TargetContract {
@@ -106,6 +150,12 @@ fn parse_contract(id: &str, data: &Value, tables: &Value) -> Result<TargetContra
                     .get("rule")
                     .and_then(Value::as_str)
                     .map(str::to_owned),
+                decimals: field.get("decimals").and_then(Value::as_u64),
+                table: field
+                    .get("table")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                length_in_table: field.get("length_in_table").and_then(Value::as_u64),
             })
         })
         .collect::<Result<Vec<_>, String>>()?;
@@ -160,6 +210,49 @@ fn parse_contract(id: &str, data: &Value, tables: &Value) -> Result<TargetContra
         })
         .unwrap_or_default();
 
+    let mut cross_checks = Vec::new();
+    if let Some(declared) = data.get("cross_checks").and_then(Value::as_array) {
+        for check in declared {
+            let parent = check
+                .get("parent")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|parent| !parent.is_empty())
+                .ok_or_else(|| format!("Target {id} has a cross-check without a parent."))?;
+            let parent = parent
+                .strip_suffix(".json")
+                .or_else(|| parent.strip_suffix(".JSON"))
+                .unwrap_or(parent)
+                .to_owned();
+            let keys = |name: &str| -> Vec<String> {
+                check
+                    .get(name)
+                    .and_then(Value::as_array)
+                    .map(|keys| {
+                        keys.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::trim)
+                            .filter(|key| !key.is_empty())
+                            .map(str::to_uppercase)
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            };
+            let parent_keys = keys("parent_keys");
+            let child_keys = keys("child_keys");
+            if parent_keys.is_empty() || parent_keys.len() != child_keys.len() {
+                return Err(format!(
+                    "Target {id} cross-check to {parent} must declare the same non-zero number of parent and child keys."
+                ));
+            }
+            cross_checks.push(TargetCrossCheck {
+                parent,
+                parent_keys,
+                child_keys,
+            });
+        }
+    }
+
     Ok(TargetContract {
         id: id.to_owned(),
         label: targets::friendly_label(id),
@@ -183,6 +276,7 @@ fn parse_contract(id: &str, data: &Value, tables: &Value) -> Result<TargetContra
         fields,
         defaults,
         code_columns,
+        cross_checks,
         autonumber: data
             .get("autonumber")
             .and_then(Value::as_bool)
@@ -194,6 +288,13 @@ fn parse_contract(id: &str, data: &Value, tables: &Value) -> Result<TargetContra
             .unwrap_or("")
             .to_owned(),
         metadata_source: "template".into(),
+        metadata_snapshot_id: None,
+        metadata_fetched_at: None,
+        metadata_host: None,
+        metadata_tenant: None,
+        metadata_language: None,
+        metadata_error: None,
+        metadata_drift: Vec::new(),
     })
 }
 
@@ -229,9 +330,93 @@ pub(crate) fn contract_hash(contract: &TargetContract) -> String {
     text
 }
 
+/// Resolve the contract for a target run, using the project's cached MI input
+/// snapshot when one exists. A corrupt or mismatched cache falls back to the
+/// curated template and records the error for the UI.
+pub(crate) fn contract_for(
+    app: &AppHandle,
+    project: &Project,
+    run: &TargetRun,
+) -> Result<TargetContract, String> {
+    let mut contract = load_contract(app, &run.target_id)?;
+    let program = contract.mi_program.clone();
+    let transaction = contract.transaction.clone();
+    if let Err(error) = crate::metadata::apply_live_metadata(
+        app,
+        project,
+        &program,
+        &transaction,
+        run.division.as_deref(),
+        &mut contract,
+    ) {
+        contract.metadata_source = "template".into();
+        contract.metadata_snapshot_id = None;
+        contract.metadata_error = Some(error);
+    }
+    Ok(contract)
+}
+
+fn contract_for_target(
+    app: &AppHandle,
+    project: &Project,
+    target_id: &str,
+    run: Option<&TargetRun>,
+) -> Result<TargetContractView, String> {
+    let mut contract = load_contract(app, target_id)?;
+    let program = contract.mi_program.clone();
+    let transaction = contract.transaction.clone();
+    let division = run.and_then(|run| run.division.as_deref());
+    let (snapshot, metadata_error) = match crate::metadata::apply_live_metadata(
+        app,
+        project,
+        &program,
+        &transaction,
+        division,
+        &mut contract,
+    ) {
+        Ok(snapshot) => (snapshot, None),
+        Err(error) => {
+            contract.metadata_source = "template".into();
+            contract.metadata_snapshot_id = None;
+            contract.metadata_error = Some(error.clone());
+            (None, Some(error))
+        }
+    };
+    Ok(TargetContractView {
+        drift: contract.metadata_drift.clone(),
+        contract,
+        snapshot,
+        metadata_error,
+    })
+}
+
 #[tauri::command]
-pub fn target_contract(app: AppHandle, target_id: String) -> Result<TargetContract, String> {
-    load_contract(&app, &target_id)
+pub fn target_contract(
+    app: AppHandle,
+    project_state: State<'_, ProjectState>,
+    target_id: String,
+    target_run_id: Option<String>,
+) -> Result<TargetContractView, String> {
+    let guard = project_state
+        .0
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let Some(project) = guard.as_ref() else {
+        return Ok(TargetContractView {
+            contract: load_contract(&app, &target_id)?,
+            snapshot: None,
+            drift: Vec::new(),
+            metadata_error: None,
+        });
+    };
+    let run = match target_run_id {
+        Some(run_id) => Some(project.target_run(&run_id)?),
+        None => project
+            .runs()
+            .iter()
+            .find(|run| run.target_id == target_id),
+    };
+    contract_for_target(&app, project, &target_id, run)
 }
 
 #[cfg(test)]
@@ -275,6 +460,27 @@ mod tests {
         assert_eq!(basic.defaults.get("RESP").map(String::as_str), Some("MIG"));
         assert_eq!(warehouse.defaults.get("ORTY").map(String::as_str), Some("P01"));
         assert!(customer.defaults.is_empty());
+    }
+
+    #[test]
+    fn loads_declared_cross_checks_with_normalized_parent_ids() {
+        let facility = load_contract_from_dir(&catalogue_dir(), "MMS200_Fac").expect("facility");
+        assert_eq!(facility.cross_checks.len(), 1);
+        assert_eq!(facility.cross_checks[0].parent, "MMS200_Basic");
+        assert_eq!(facility.cross_checks[0].parent_keys, vec!["ITNO"]);
+        assert_eq!(facility.cross_checks[0].child_keys, vec!["ITNO"]);
+
+        let structure =
+            load_contract_from_dir(&catalogue_dir(), "PDS001_Header").expect("structure");
+        assert_eq!(structure.cross_checks[0].parent, "MMS200_Basic");
+        assert_eq!(structure.cross_checks[0].parent_keys, vec!["ITNO"]);
+        assert_eq!(structure.cross_checks[0].child_keys, vec!["PRNO"]);
+
+        let warehouse = load_contract_from_dir(&catalogue_dir(), "MMS200_Whs").expect("warehouse");
+        assert_eq!(
+            warehouse.cross_checks[0].parent_keys,
+            vec!["FACI".to_string(), "ITNO".to_string()]
+        );
     }
 
     #[test]

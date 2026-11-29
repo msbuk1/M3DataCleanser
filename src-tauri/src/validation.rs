@@ -42,6 +42,14 @@ pub struct ValidationSummary {
     pub target_label: String,
     pub entity: String,
     pub metadata_source: String,
+    #[serde(default)]
+    pub metadata_snapshot_id: Option<String>,
+    #[serde(default)]
+    pub metadata_fetched_at: Option<u64>,
+    #[serde(default)]
+    pub metadata_scope: Option<String>,
+    #[serde(default)]
+    pub metadata_error: Option<String>,
     pub rows: u64,
     pub mapped_fields: u64,
     pub required_fields: u64,
@@ -144,7 +152,29 @@ fn summary_path(project: &Project, run_id: &str) -> PathBuf {
     validation_dir(project, run_id).join("summary.json")
 }
 
-fn string_values(frame: &DataFrame, column: &str) -> Result<Vec<String>, String> {
+pub(crate) fn clean_table_path(project: &Project, run_id: &str) -> PathBuf {
+    validation_dir(project, run_id).join("clean.parquet")
+}
+
+pub(crate) fn remove_validation(project: &Project, run_id: &str) -> Result<(), String> {
+    let directory = validation_dir(project, run_id);
+    if directory.is_dir() {
+        fs::remove_dir_all(&directory)
+            .map_err(|error| format!("Could not remove the validation folder: {error}"))?;
+    }
+    Ok(())
+}
+
+pub(crate) fn remove_all(project: &Project) -> Result<(), String> {
+    let directory = project.folder().join(VALIDATION_DIR);
+    match fs::remove_dir_all(&directory) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(format!("Could not clear validation output: {error}")),
+    }
+}
+
+pub(crate) fn string_values(frame: &DataFrame, column: &str) -> Result<Vec<String>, String> {
     let series = frame
         .column(column)
         .map_err(|_| format!("Column not found: {column}"))?;
@@ -414,6 +444,32 @@ fn alias_lookup(tables: &[ConversionTable], field: &str) -> Option<HashMap<Strin
         .map(conversion::build_lookup)
 }
 
+fn numeric_problem(value: &str, decimals: Option<u64>) -> Option<String> {
+    let text = value.trim();
+    if text.is_empty() {
+        return None;
+    }
+    let unsigned = text.strip_prefix('-').unwrap_or(text);
+    let mut parts = unsigned.split('.');
+    let whole = parts.next().unwrap_or("");
+    let fraction = parts.next();
+    if parts.next().is_some()
+        || whole.is_empty()
+        || !whole.chars().all(|character| character.is_ascii_digit())
+        || fraction.is_some_and(|fraction| {
+            fraction.is_empty() || !fraction.chars().all(|character| character.is_ascii_digit())
+        })
+    {
+        return Some("not a valid numeric value".into());
+    }
+    if let (Some(fraction), Some(limit)) = (fraction, decimals) {
+        if fraction.len() as u64 > limit {
+            return Some(format!("exceeds {limit} decimal place(s)"));
+        }
+    }
+    None
+}
+
 fn validate_frame(
     frame: &DataFrame,
     contract: &TargetContract,
@@ -462,6 +518,19 @@ fn validate_frame(
                         &field.name,
                         Some(value.clone()),
                         format!("exceeds len {limit}"),
+                        &contract.id,
+                    ));
+                }
+            }
+            if contract.metadata_source == "mi" && field.type_name == "number" {
+                if let Some(problem) = numeric_problem(value, field.decimals) {
+                    issues.push(issue(
+                        "bad_format",
+                        "error",
+                        Some(rows[index]),
+                        &field.name,
+                        Some(value.clone()),
+                        problem,
                         &contract.id,
                     ));
                 }
@@ -827,6 +896,20 @@ fn policy_text(policy: Option<&CustomerIdentityPolicy>) -> Option<String> {
     policy.and_then(|policy| serde_json::to_string(policy).ok())
 }
 
+fn metadata_scope(contract: &TargetContract) -> Option<String> {
+    if contract.metadata_source != "mi" {
+        return None;
+    }
+    Some(format!(
+        "{} · {} · language {} · {}/{} · TRTP=I",
+        contract.metadata_host.as_deref().unwrap_or("ION API"),
+        contract.metadata_tenant.as_deref().unwrap_or("tenant"),
+        contract.metadata_language.as_deref().unwrap_or("GB"),
+        contract.mi_program,
+        contract.transaction
+    ))
+}
+
 fn stale(
     summary: &ValidationSummary,
     run: &TargetRun,
@@ -841,33 +924,28 @@ fn stale(
         || summary.plan_version != plan.version
         || summary.mapping_version != mapping.version
         || summary.contract_hash != contract::contract_hash(contract)
+        || summary.metadata_snapshot_id != contract.metadata_snapshot_id
+        || summary.metadata_fetched_at != contract.metadata_fetched_at
         || summary.company.as_deref() != company
         || summary.division != run.division
         || summary.customer_policy != policy_text(policy)
 }
 
-#[tauri::command]
-pub fn validation_get(
-    app: AppHandle,
-    project_state: State<'_, ProjectState>,
-    target_run_id: String,
+pub(crate) fn snapshot_for(
+    app: &AppHandle,
+    project: &Project,
+    run: &TargetRun,
 ) -> Result<ValidationSnapshot, String> {
-    let guard = project_state
-        .0
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    let project = guard.as_ref().ok_or("No project is open.")?;
-    let run = project.target_run(&target_run_id)?;
-    let path = summary_path(project, &target_run_id);
+    let path = summary_path(project, &run.id);
     let Some(summary) = read_summary(&path)? else {
         return Ok(ValidationSnapshot {
             summary: None,
             stale: false,
         });
     };
-    let contract = contract::load_contract(&app, &run.target_id)?;
-    let plan = plan::read_plan(project, &target_run_id)?;
-    let mapping = mapping::read_mapping(project, &target_run_id)?;
+    let contract = contract::contract_for(app, project, run)?;
+    let plan = plan::read_plan(project, &run.id)?;
+    let mapping = mapping::read_mapping(project, &run.id)?;
     let policy = if contract.entity == "Customer" {
         Some(
             project
@@ -894,6 +972,21 @@ pub fn validation_get(
 }
 
 #[tauri::command]
+pub fn validation_get(
+    app: AppHandle,
+    project_state: State<'_, ProjectState>,
+    target_run_id: String,
+) -> Result<ValidationSnapshot, String> {
+    let guard = project_state
+        .0
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let project = guard.as_ref().ok_or("No project is open.")?;
+    let run = project.target_run(&target_run_id)?;
+    snapshot_for(&app, project, run)
+}
+
+#[tauri::command]
 pub async fn validation_apply(
     app: AppHandle,
     project_state: State<'_, ProjectState>,
@@ -908,14 +1001,14 @@ pub async fn validation_apply(
         let project = guard.as_ref().ok_or("No project is open.")?;
         project.target_run(&target_run_id)?.clone()
     };
-    let contract = contract::load_contract(&app, &run.target_id)?;
-    let (mapping, tables, policy, company, division) = {
+    let (contract, mapping, tables, policy, company, division) = {
         let guard = project_state
             .0
             .lock()
             .unwrap_or_else(|error| error.into_inner());
         let project = guard.as_ref().ok_or("No project is open.")?;
         (
+            contract::contract_for(&app, project, &run)?,
             mapping::read_mapping(project, &target_run_id)?,
             conversion::workspace_tables(&app, project)?,
             project.customer_identity().cloned(),
@@ -982,6 +1075,10 @@ pub async fn validation_apply(
         target_label: contract.label.clone(),
         entity: contract.entity.clone(),
         metadata_source: contract.metadata_source.clone(),
+        metadata_snapshot_id: contract.metadata_snapshot_id.clone(),
+        metadata_fetched_at: contract.metadata_fetched_at,
+        metadata_scope: metadata_scope(&contract),
+        metadata_error: contract.metadata_error.clone(),
         rows: prepared.frame.height() as u64,
         mapped_fields: prepared.frame.width().saturating_sub(1) as u64,
         required_fields: contract.fields.iter().filter(|field| field.required).count() as u64,
@@ -1160,6 +1257,30 @@ mod tests {
         assert!(!issues
             .iter()
             .any(|issue| issue.kind == "missing_column"));
+    }
+
+    #[test]
+    fn live_numeric_metadata_enforces_syntax_and_decimals() {
+        let mut contract = contract("MMS200_Basic");
+        contract.metadata_source = "mi".into();
+        let field = contract
+            .fields
+            .iter_mut()
+            .find(|field| field.name == "ITNO")
+            .expect("ITNO");
+        field.type_name = "number".into();
+        field.decimals = Some(2);
+        let cleaned = frame(&[("ITNO", vec!["1.25", "1.256", "abc", ""])]);
+        let issues = validate_frame(&cleaned, &contract, &[]).expect("validate");
+        let numeric: Vec<&ValidationIssue> = issues
+            .iter()
+            .filter(|issue| issue.kind == "bad_format" && issue.field == "ITNO")
+            .collect();
+        assert_eq!(numeric.len(), 2);
+        assert!(numeric.iter().any(|issue| issue.message.contains("decimal")));
+        assert!(numeric
+            .iter()
+            .any(|issue| issue.message.contains("numeric")));
     }
 
     #[test]
@@ -1423,7 +1544,7 @@ pub async fn validation_export(
         let directory = validation_dir(project, &target_run_id);
         let summary = read_summary(&directory.join("summary.json"))?
             .ok_or_else(|| "Validate the target before exporting.".to_string())?;
-        let target_contract = contract::load_contract(&app, &run.target_id)?;
+        let target_contract = contract::contract_for(&app, project, &run)?;
         let mapping = mapping::read_mapping(project, &target_run_id)?;
         let plan = plan::read_plan(project, &target_run_id)?;
         let policy = if target_contract.entity == "Customer" {
@@ -1502,6 +1623,10 @@ pub async fn validation_export(
         "company": &summary.company,
         "division": &summary.division,
         "metadata_source": &summary.metadata_source,
+        "metadata_snapshot_id": &summary.metadata_snapshot_id,
+        "metadata_fetched_at": summary.metadata_fetched_at,
+        "metadata_scope": &summary.metadata_scope,
+        "metadata_error": &summary.metadata_error,
     });
     let payload = serde_json::json!({
         "clean_path": clean.to_string_lossy(),

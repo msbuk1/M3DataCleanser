@@ -42,7 +42,7 @@ Settings live in `.settings.json` (gitignored, local only). Environment variable
 
 ## M3 Migration Workbench (Tauri 2)
 
-The Tauri workbench currently implements the project shell, source intake, and the first cleansing-plan slice over the proven Rust-domain + narrow Python-adapter seam:
+The Tauri workbench currently implements the project shell, source intake, cleansing plans, mapping and validation, the migration set, and the tenant connection with scoped MI metadata snapshots over the proven Rust-domain + narrow Python-adapter seam:
 
 ```text
 Svelte frontend
@@ -54,7 +54,7 @@ Svelte frontend
   → Rust/Polars paged preview and profile findings
 ```
 
-It proves the cross-language seam and Windows packaging path. It is not yet the full M3 cleansing application. The vertical-slice plan is in `BUILD_PLAN.md`; Slice 1–4 results are in `docs/slice1-results.md`, `docs/slice2-results.md`, `docs/slice3-results.md`, and `docs/slice4-results.md`, and packaging history is in `docs/packaging-results.md`.
+It proves the cross-language seam and Windows packaging path. It is not yet the full M3 cleansing application. The vertical-slice plan is in `BUILD_PLAN.md`; Slice 1–6 results are in `docs/slice1-results.md`, `docs/slice2-results.md`, `docs/slice3-results.md`, `docs/slice4-results.md`, `docs/slice5-results.md`, and `docs/slice6-results.md`, and packaging history is in `docs/packaging-results.md`.
 
 ### Prerequisites
 
@@ -99,13 +99,38 @@ Each linked target also has **Map & validate**:
 - **Blocks approval** state when any error exists, while review export remains available;
 - `M3_READY_*.csv`, `ERRORS_*.xlsx` with ERRORS and Audit sheets, plus MAPPING/PLAN snapshots.
 
-The **Reference** surface shows the same MI target contracts read-only, and the mapping field inspector links directly to the relevant contract field. Live tenant metadata is still Slice 6.
+The **Reference** surface shows the resolved MI target contract read-only. When a bound project has a cached MI snapshot it shows the live input fields, snapshot age/quality, advisory template drift, and MI-provided table lineage; otherwise it falls back to the curated template. The mapping field inspector links directly to the relevant contract field.
+
+The project page also shows the **migration set**: the target runs in declared load order, their declared dependencies, validation health, and the latest cross-check result. Contract `cross_checks` are executed against the validated outputs, with keys trimmed and uppercased before comparison, so:
+
+- a child key that has no parent row is an `orphan` error tied to `src_row`;
+- a blank child or parent key is a `missing_key` warning;
+- a declared parent that is not in the project is a `missing_parent` warning;
+- a member with no source, a changed/missing source, no validation, stale validation, or blocking validation keeps the check `pending`.
+
+Cross-check results are saved in `<project>/migration/set.json` with a fingerprint of every member (source hash and file state, plan/mapping version, contract hash, validation timestamp, division, and project company). Any change makes the canvas show **Inputs changed** until the checks are re-run. Removing a target is explicit and also removes its plan, mapping, validation output, and cached set. The approval gate itself arrives in Slice 8.
 
 The development connection/metadata/sample-inspection page is at `/prototype/connection` while `npm run tauri dev` is running. The sample intentionally contains a duplicate key, a blank key, and an overlong description so the Rust validation path is visible.
 
-### Verified ION API connection
+### Release tenant connection and MI metadata
 
-Development builds include an experimental ION API connection prototype at `/prototype/connection` (also linked from Settings → Tenant connection):
+**Settings** is the release-1 connection surface:
+
+1. Choose the administrator-provided backend-service `.ionapi`.
+2. Connect/test with the service account's company, division, and language.
+3. Bind the project to the loaded host/tenant/company and metadata language.
+4. Refresh MI input metadata for the project targets.
+5. Keep the snapshot for offline preparation or clear the scoped cache explicitly.
+
+The client secret and optional service-account keys stay in the `.ionapi` file and Rust memory. Only the file path and non-secret tenant/client metadata are remembered in the app-local data directory. Access tokens are memory-only; no refresh token or SSO cookie profile is written. The app supports client-credentials files and backend-service files with `saak`/`sask`.
+
+MI input metadata from `MRS001MI/LstAdtFieldInf` (`TRTP=I`) is authoritative for mapping and validation. Snapshots are immutable and scoped by ION host, tenant, company, division, language, program, transaction, and direction; the content hash in `validation/summary.json` identifies the exact snapshot used. Live `LENG`, `MAND`, `TYPE`, and `FLDP` override the template; template drift and MI `FILE`/`LNTH` lineage are advisory. Clearing the cache falls back to the template and makes prior validation stale. MDP browsing remains development-only and never overrides MI input rules.
+
+A real tenant refresh requires a backend-service `.ionapi`; the development files in this environment only allow authorization-code SSO. See `docs/slice6-results.md`.
+
+### Development-only ION API SSO prototype
+
+Development builds also include an experimental interactive SSO prototype at `/prototype/connection` (linked from Settings only in development):
 
 ```powershell
 npm run prototype:connection
@@ -121,9 +146,9 @@ Verified against DEV tenant `ICSGDENA002_DEV`; see `docs/ionapi-connection-resul
 
 > This is a development-only interactive SSO prototype. Release 1 uses a backend-service `.ionapi` with client credentials and no persistent SSO profile; see `BUILD_PLAN.md` Slice 6.
 
-### MI transaction and table metadata
+### Development metadata browser
 
-After connecting with ION API, the development app can load two metadata layers.
+After connecting with ION API in the prototype, the development app can load two metadata layers. This browser is not the release metadata path; the release path is Settings + Reference described above.
 
 - MI transaction metadata comes from `MRS001MI/LstAdtFieldInf` and includes field name, type, length, and description.
 - The program catalog uses MDP `les/getPrograms`, retaining only Category `API` and Component `MVX` programs.
@@ -139,7 +164,7 @@ MI transaction metadata is the contract for validating mapping lengths, required
 
 > Release 1 scopes metadata caches to tenant/company and, where metadata varies, division/language. The current prototype's tenant-only path is a development limitation; see `BUILD_PLAN.md` Slice 6.
 
-> The workbench shell now uses **Project / Reference / Settings**. The tenant connection and live metadata remain placeholders until Slice 6; the current connection/metadata page is at `/prototype/connection`. Read-only M3 record lookup arrives in Slice 7.
+> The workbench shell uses **Project / Reference / Settings**. Release tenant connection and scoped MI snapshots are in Settings/Reference; the development browser remains under `/prototype/connection`. Read-only M3 record lookup arrives in Slice 7.
 
 ### What the slice proved
 
@@ -150,6 +175,7 @@ MI transaction metadata is the contract for validating mapping lengths, required
 - Measured on the prototype machine: a 10,000-row source linked, profiled, and returned its first page in about 183 ms with the sidecar warm. Cold PyInstaller one-file startup was about 5.5 seconds in the earlier prototype.
 - A 10,000-row plan with two actions and a column trace applied in about 2.9 seconds; only the cleaned page and trace page cross the webview.
 - The 4-row item fixture produced five blocking validation issues and a review export; the customer fixture produced deterministic direct and sequenced CUNO/YREF/ALCU values.
+- A four-target MMS200 Basic → Facility → Warehouse and PDS001 project produced three cross-checks: the orphan `PRNO=A999` was reported as an error on `src_row` 1, revalidating the repaired source marked the stored checks stale, and the UI re-ran all three as passed.
 - The source sidecar is 60.64 MiB, includes `openpyxl`, the pandas recipes, and the ERRORS/Audit workbook writer, and contains no PySide/PyQt/Qt modules.
 
 ### Tauri checks and packaging

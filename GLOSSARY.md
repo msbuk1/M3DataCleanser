@@ -72,8 +72,9 @@ describe the Tauri product; where the two differ, the workbench term is explicit
   `templates/`.
 - **Target contract** — the MI program/transaction, keys, field names,
   descriptions, lengths, required flags, defaults, code tables, and optional
-  rules loaded for one target. Slice 4 uses the bundled template contract as an
-  offline snapshot; live MI metadata arrives in Slice 6.
+  rules loaded for one target. The bundled template is the offline baseline;
+  a bound project with a cached MI input snapshot resolves the contract from
+  live `MRS001MI/LstAdtFieldInf` metadata instead.
 - **Mapping** — target field → source column assignments stored per target run.
   Only mapped fields, target defaults, context, and customer identity fields
   enter the prepared table.
@@ -101,10 +102,33 @@ describe the Tauri product; where the two differ, the workbench term is explicit
   metadata.
 - **Cross-check** — a structured entry in a template's `cross_checks`:
   `{parent, parent_keys, child_keys}`. Executed by the migration set, never by a
-  hardcoded function.
+  hardcoded function. Keys are compared by position and normalized with trim +
+  upper, so a child `PRNO` can be checked against a parent `ITNO`. Execution
+  reads the validated outputs and
+  yields an `orphan` error with `src_row` when no parent matches, a
+  `missing_key` warning for blank or unmapped keys, and a `missing_parent`
+  warning when the declared parent target is not in the set.
 - **Migration set** — the project's target runs in load order, keyed by target,
   with cross-target checks and staleness. The legacy implementation is
-  `app/core/migration.py`; the workbench owns it in `MigrationSet`.
+  `app/core/migration.py`; the workbench owns it in `MigrationSet`, with results
+  and member fingerprints in `<project>/migration/set.json`.
+- **Tenant binding** — the project's fixed ION host, tenant, company, and
+  metadata language. Divisions stay per target run. Changing the scope requires
+  an explicit rebind, which is recorded in `binding_history` and clears
+  validation and migration results.
+- **MI input snapshot** — an immutable, content-addressed cache of the MI
+  transaction input layout (`TRTP=I`) for one host, tenant, company, division,
+  language, program, and transaction. Its content hash identifies the exact
+  metadata used by validation; a missing or cleared snapshot falls back to the
+  template and makes prior validation stale.
+- **Metadata authority** — MI input metadata decides field existence, required
+  status, length, type, and decimals. The curated template is the offline
+  baseline, and MDP table/program metadata is advisory physical context only.
+- **Template drift** — an advisory difference between the curated template and
+  the live MI input layout (`missing_in_live`, `added_by_live`,
+  `required_changed`, `length_changed`, `type_changed`,
+  `description_changed`). Drift becomes blocking only when a mapping targets a
+  field the live transaction does not accept.
 - **Codes** — `app/core/codes.py`: the synonym vocabulary (canonical value ->
   known spellings) and the column -> domain map. Loaded from
   `templates/code_tables.json` (`aliases`) through the target catalogue.

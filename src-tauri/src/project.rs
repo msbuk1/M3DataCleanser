@@ -12,7 +12,8 @@ use crate::targets::{self, TargetSummary};
 
 pub(crate) const MANIFEST_FILE: &str = "project.json";
 const EVIDENCE_DIR: &str = "evidence";
-const SCHEMA_VERSION: u32 = 1;
+const SCHEMA_VERSION: u32 = 2;
+const MIN_SCHEMA_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SourceRef {
@@ -37,11 +38,22 @@ pub struct SourceRef {
     pub sheet: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TenantBinding {
     pub host: String,
     pub tenant: String,
     pub company: String,
+    #[serde(default)]
+    pub language: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BindingEvent {
+    pub at: u64,
+    pub action: String,
+    pub previous: Option<TenantBinding>,
+    pub next: TenantBinding,
+    pub note: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -70,6 +82,8 @@ pub struct ProjectManifest {
     pub company: Option<String>,
     #[serde(default)]
     pub customer_identity: Option<CustomerIdentityPolicy>,
+    #[serde(default)]
+    pub binding_history: Vec<BindingEvent>,
     pub target_runs: Vec<TargetRun>,
 }
 
@@ -118,6 +132,7 @@ impl Project {
                 tenant: None,
                 company: None,
                 customer_identity: None,
+                binding_history: Vec::new(),
                 target_runs: Vec::new(),
             },
         };
@@ -136,13 +151,22 @@ impl Project {
 
         let bytes = fs::read(&manifest_path)
             .map_err(|error| format!("Could not read the project manifest: {error}"))?;
-        let manifest: ProjectManifest = serde_json::from_slice(&bytes)
+        let mut manifest: ProjectManifest = serde_json::from_slice(&bytes)
             .map_err(|error| format!("The project manifest is invalid: {error}"))?;
-        if manifest.schema_version != SCHEMA_VERSION {
+        if !(MIN_SCHEMA_VERSION..=SCHEMA_VERSION).contains(&manifest.schema_version) {
             return Err(format!(
-                "Unsupported project schema version {}. Expected {}.",
-                manifest.schema_version, SCHEMA_VERSION
+                "Unsupported project schema version {}. Expected {} to {}.",
+                manifest.schema_version, MIN_SCHEMA_VERSION, SCHEMA_VERSION
             ));
+        }
+        if manifest.schema_version < SCHEMA_VERSION {
+            manifest.schema_version = SCHEMA_VERSION;
+        }
+        if let Some(binding) = &mut manifest.tenant {
+            if binding.language.as_deref().unwrap_or("").trim().is_empty() {
+                binding.language = Some("GB".into());
+            }
+            manifest.company = Some(binding.company.clone());
         }
 
         let project = Self { folder, manifest };
@@ -184,8 +208,25 @@ impl Project {
         self.write_manifest()
     }
 
+    pub fn remove_target(&mut self, run_id: &str) -> Result<TargetRun, String> {
+        let index = self
+            .manifest
+            .target_runs
+            .iter()
+            .position(|run| run.id == run_id)
+            .ok_or_else(|| "That target run is not part of the open project.".to_string())?;
+        let run = self.manifest.target_runs.remove(index);
+        self.manifest.updated_at = now_secs();
+        self.write_manifest()?;
+        Ok(run)
+    }
+
     pub fn folder(&self) -> &Path {
         &self.folder
+    }
+
+    pub(crate) fn runs(&self) -> &[TargetRun] {
+        &self.manifest.target_runs
     }
 
     pub fn linked_sources(&self) -> Vec<(String, SourceRef)> {
@@ -237,25 +278,142 @@ impl Project {
         self.manifest.company.as_deref()
     }
 
+    pub fn binding(&self) -> Option<&TenantBinding> {
+        self.manifest.tenant.as_ref()
+    }
+
+    /// Bind the project to one ION host, tenant, and company.
+    ///
+    /// A different scope requires an explicit rebind. The caller is responsible
+    /// for clearing validation and migration state when the scope changes.
+    pub fn bind_tenant(
+        &mut self,
+        binding: TenantBinding,
+        rebind: bool,
+        note: &str,
+    ) -> Result<bool, String> {
+        let binding = TenantBinding {
+            host: binding.host.trim().trim_end_matches('/').to_owned(),
+            tenant: binding.tenant.trim().to_owned(),
+            company: binding.company.trim().to_uppercase(),
+            language: binding
+                .language
+                .map(|value| value.trim().to_uppercase())
+                .filter(|value| !value.is_empty()),
+        };
+        if binding.host.is_empty() || binding.tenant.is_empty() || binding.company.is_empty() {
+            return Err("Tenant binding requires a host, tenant, and company.".into());
+        }
+        if binding.company.chars().count() > 3 {
+            return Err("Company codes must be at most 3 characters.".into());
+        }
+        let language = binding.language.clone().unwrap_or_else(|| "GB".into());
+        if language.chars().count() > 3 {
+            return Err("Language codes must be at most 3 characters.".into());
+        }
+        let binding = TenantBinding {
+            language: Some(language),
+            ..binding
+        };
+
+        let previous = self.manifest.tenant.clone();
+        if let Some(previous) = &previous {
+            let same_scope = previous.host.eq_ignore_ascii_case(&binding.host)
+                && previous.tenant.eq_ignore_ascii_case(&binding.tenant)
+                && previous.company.eq_ignore_ascii_case(&binding.company);
+            if !same_scope && !rebind {
+                return Err(format!(
+                    "This project is bound to {}/{}/company {}. Confirm a rebind to switch scope.",
+                    previous.host, previous.tenant, previous.company
+                ));
+            }
+            let same_language = previous
+                .language
+                .as_deref()
+                .unwrap_or("GB")
+                .eq_ignore_ascii_case(binding.language.as_deref().unwrap_or("GB"));
+            if same_scope && same_language {
+                return Ok(false);
+            }
+        }
+
+        let now = now_secs();
+        let action = if previous.is_none() {
+            "bind"
+        } else if previous.as_ref().is_some_and(|previous| {
+            previous.host.eq_ignore_ascii_case(&binding.host)
+                && previous.tenant.eq_ignore_ascii_case(&binding.tenant)
+                && previous.company.eq_ignore_ascii_case(&binding.company)
+        }) {
+            "language"
+        } else {
+            "rebind"
+        };
+        self.manifest.binding_history.push(BindingEvent {
+            at: now,
+            action: action.into(),
+            previous,
+            next: binding.clone(),
+            note: note.trim().to_owned(),
+        });
+        self.manifest.tenant = Some(binding.clone());
+        self.manifest.company = Some(binding.company);
+        self.manifest.updated_at = now;
+        self.write_manifest()?;
+        Ok(true)
+    }
+
+    /// Set the offline company and per-run division. Returns `true` when either
+    /// value changed, so callers can invalidate dependent validation.
     pub fn set_context(
         &mut self,
         run_id: &str,
         company: Option<String>,
         division: Option<String>,
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
+        let company = company.filter(|value| !value.trim().is_empty());
+        let division = division.filter(|value| !value.trim().is_empty());
+        if let Some(binding) = &self.manifest.tenant {
+            if let Some(company) = &company {
+                if !company.eq_ignore_ascii_case(&binding.company) {
+                    return Err(format!(
+                        "This project is bound to company {}. Rebind the project to change it.",
+                        binding.company
+                    ));
+                }
+            }
+        }
+        let bound_company = self
+            .manifest
+            .tenant
+            .as_ref()
+            .map(|binding| binding.company.clone());
+        let company = company.or(bound_company);
+        let changes_company = self.manifest.company != company;
+        let changes_division = self
+            .manifest
+            .target_runs
+            .iter()
+            .find(|run| run.id == run_id)
+            .is_some_and(|run| run.division != division);
+        if !changes_company && !changes_division {
+            return Ok(false);
+        }
+
         let now = now_secs();
-        self.manifest.company = company.filter(|value| !value.trim().is_empty());
+        self.manifest.company = company;
         let run = self
             .manifest
             .target_runs
             .iter_mut()
             .find(|run| run.id == run_id)
             .ok_or_else(|| "That target run is not part of the open project.".to_string())?;
-        run.division = division.filter(|value| !value.trim().is_empty());
+        run.division = division;
         run.status = "in-progress".into();
         run.updated_at = now;
         self.manifest.updated_at = now;
-        self.write_manifest()
+        self.write_manifest()?;
+        Ok(true)
     }
 
     pub fn clear_source(&mut self, run_id: &str) -> Result<(), String> {
@@ -414,7 +572,38 @@ pub fn project_set_context(
     }
     let mut guard = state.0.lock().unwrap_or_else(|error| error.into_inner());
     let project = guard.as_mut().ok_or("No project is open.")?;
-    project.set_context(&target_run_id, company, division)?;
+    let effective_company = company
+        .clone()
+        .or_else(|| project.binding().map(|binding| binding.company.clone()));
+    let company_changed = project.company() != effective_company.as_deref();
+    let changed = project.set_context(&target_run_id, company, division)?;
+    if changed {
+        crate::validation::remove_validation(project, &target_run_id)?;
+        if company_changed {
+            crate::validation::remove_all(project)?;
+        }
+        crate::migration::remove_cache(project)?;
+    }
+    Ok(project.snapshot())
+}
+
+#[tauri::command]
+pub fn project_bind_tenant(
+    state: State<'_, ProjectState>,
+    connection: State<'_, crate::connection::ConnectionState>,
+    company: String,
+    language: Option<String>,
+    rebind: bool,
+    note: Option<String>,
+) -> Result<ProjectSnapshot, String> {
+    let binding = connection.tenant_binding(&company, language.as_deref())?;
+    let mut guard = state.0.lock().unwrap_or_else(|error| error.into_inner());
+    let project = guard.as_mut().ok_or("No project is open.")?;
+    let changed = project.bind_tenant(binding, rebind, note.as_deref().unwrap_or(""))?;
+    if changed {
+        crate::validation::remove_all(project)?;
+        crate::migration::remove_cache(project)?;
+    }
     Ok(project.snapshot())
 }
 
@@ -434,6 +623,22 @@ pub fn project_add_target(
     let project = guard.as_mut().ok_or("No project is open.")?;
     project.add_target(target)?;
     let _ = crate::settings::remember(&app, &project.folder, &project.manifest.name);
+    Ok(project.snapshot())
+}
+
+#[tauri::command]
+pub fn project_remove_target(
+    state: State<'_, ProjectState>,
+    target_run_id: String,
+) -> Result<ProjectSnapshot, String> {
+    let mut guard = state.0.lock().unwrap_or_else(|error| error.into_inner());
+    let project = guard.as_mut().ok_or("No project is open.")?;
+    project.target_run(&target_run_id)?;
+    crate::plan::remove_plan(project, &target_run_id)?;
+    crate::mapping::remove_mapping(project, &target_run_id)?;
+    crate::validation::remove_validation(project, &target_run_id)?;
+    crate::migration::remove_cache(project)?;
+    project.remove_target(&target_run_id)?;
     Ok(project.snapshot())
 }
 
@@ -497,6 +702,153 @@ mod tests {
         project.add_target(&target()).expect("first target");
         let error = project.add_target(&target()).expect_err("duplicate must fail");
         assert!(error.contains("already in this project"));
+        fs::remove_dir_all(folder).expect("clean temp project");
+    }
+
+    #[test]
+    fn removing_a_target_run_keeps_the_others() {
+        let folder = temp_folder();
+        let mut project = Project::create(&folder, "Remove").expect("create project");
+        project.add_target(&target()).expect("first target");
+        let mut second = target();
+        second.id = "CRS610".into();
+        second.label = "CRS610 · Customer".into();
+        second.order = 4;
+        project.add_target(&second).expect("second target");
+        let run_id = project.manifest.target_runs[0].id.clone();
+
+        let removed = project.remove_target(&run_id).expect("remove target");
+        assert_eq!(removed.id, run_id);
+        assert_eq!(project.manifest.target_runs.len(), 1);
+        assert_eq!(project.manifest.target_runs[0].target_id, "CRS610");
+
+        let reopened = Project::open(&folder).expect("reopen project");
+        assert_eq!(reopened.manifest.target_runs.len(), 1);
+        fs::remove_dir_all(folder).expect("clean temp project");
+    }
+
+    #[test]
+    fn binding_requires_an_explicit_rebind_and_records_history() {
+        let folder = temp_folder();
+        let mut project = Project::create(&folder, "Binding").expect("create project");
+        let first = TenantBinding {
+            host: "https://ion.example".into(),
+            tenant: "TENANT_A".into(),
+            company: "001".into(),
+            language: Some("GB".into()),
+        };
+        assert!(project
+            .bind_tenant(first.clone(), false, "initial")
+            .expect("bind"));
+        assert_eq!(project.company(), Some("001"));
+        assert_eq!(project.binding().and_then(|binding| binding.language.as_deref()), Some("GB"));
+        assert_eq!(project.manifest.binding_history.len(), 1);
+
+        let error = project
+            .bind_tenant(
+                TenantBinding {
+                    company: "002".into(),
+                    ..first.clone()
+                },
+                false,
+                "attempt",
+            )
+            .expect_err("scope change needs rebind");
+        assert!(error.contains("Confirm a rebind"));
+
+        let second = TenantBinding {
+            host: "https://ion.example".into(),
+            tenant: "TENANT_A".into(),
+            company: "002".into(),
+            language: Some("US".into()),
+        };
+        assert!(project
+            .bind_tenant(second.clone(), true, "pilot company")
+            .expect("rebind"));
+        assert_eq!(project.company(), Some("002"));
+        assert_eq!(project.manifest.binding_history.len(), 2);
+        assert_eq!(project.manifest.binding_history[1].action, "rebind");
+        assert_eq!(project.manifest.binding_history[1].note, "pilot company");
+
+        let reopened = Project::open(&folder).expect("reopen");
+        assert_eq!(
+            reopened.binding().and_then(|binding| binding.language.as_deref()),
+            Some("US")
+        );
+        assert_eq!(reopened.manifest.binding_history.len(), 2);
+        fs::remove_dir_all(folder).expect("clean temp project");
+    }
+
+    #[test]
+    fn a_bound_project_rejects_a_different_company_without_rebind() {
+        let folder = temp_folder();
+        let mut project = Project::create(&folder, "Bound context").expect("create project");
+        project.add_target(&target()).expect("add target");
+        let run_id = project.manifest.target_runs[0].id.clone();
+        project
+            .bind_tenant(
+                TenantBinding {
+                    host: "https://ion.example".into(),
+                    tenant: "TENANT_A".into(),
+                    company: "001".into(),
+                    language: Some("GB".into()),
+                },
+                false,
+                "bind",
+            )
+            .expect("bind");
+
+        let error = project
+            .set_context(&run_id, Some("002".into()), Some("001".into()))
+            .expect_err("company change must fail");
+        assert!(error.contains("Rebind the project"));
+
+        assert!(!project
+            .set_context(&run_id, Some("001".into()), None)
+            .expect("same context"));
+        assert!(project
+            .set_context(&run_id, Some("001".into()), Some("002".into()))
+            .expect("division change"));
+        fs::remove_dir_all(folder).expect("clean temp project");
+    }
+
+    #[test]
+    fn schema_v1_projects_open_and_receive_the_language_default() {
+        let folder = temp_folder();
+        let mut project = Project::create(&folder, "Legacy project").expect("create project");
+        project
+            .bind_tenant(
+                TenantBinding {
+                    host: "https://ion.example".into(),
+                    tenant: "TENANT_A".into(),
+                    company: "001".into(),
+                    language: Some("GB".into()),
+                },
+                false,
+                "bind",
+            )
+            .expect("bind");
+        project.save().expect("save");
+        let manifest_path = folder.join(MANIFEST_FILE);
+        let mut value: serde_json::Value =
+            serde_json::from_slice(&fs::read(&manifest_path).expect("read")).expect("json");
+        value["schema_version"] = serde_json::json!(1);
+        value["tenant"].as_object_mut().expect("tenant").remove("language");
+        value.as_object_mut().expect("manifest").remove("binding_history");
+        fs::write(
+            &manifest_path,
+            serde_json::to_vec_pretty(&value).expect("serialize"),
+        )
+        .expect("write v1");
+        drop(project);
+
+        let opened = Project::open(&folder).expect("open v1");
+        assert_eq!(opened.manifest.schema_version, SCHEMA_VERSION);
+        assert_eq!(opened.company(), Some("001"));
+        assert_eq!(
+            opened.binding().and_then(|binding| binding.language.as_deref()),
+            Some("GB")
+        );
         fs::remove_dir_all(folder).expect("clean temp project");
     }
 

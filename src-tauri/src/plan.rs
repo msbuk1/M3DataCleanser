@@ -129,6 +129,15 @@ fn plan_file(project: &Project, run_id: &str) -> PathBuf {
     project.folder().join(PLAN_DIR).join(format!("{run_id}.json"))
 }
 
+pub(crate) fn remove_plan(project: &Project, run_id: &str) -> Result<(), String> {
+    let path = plan_file(project, run_id);
+    if path.is_file() {
+        fs::remove_file(&path)
+            .map_err(|error| format!("Could not remove the cleansing plan: {error}"))?;
+    }
+    Ok(())
+}
+
 fn run_id_is_safe(run_id: &str) -> bool {
     !run_id.is_empty()
         && run_id

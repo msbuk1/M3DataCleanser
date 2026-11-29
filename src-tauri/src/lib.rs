@@ -1,4 +1,5 @@
 mod adapter;
+mod connection;
 mod contract;
 mod conversion;
 mod customer;
@@ -6,6 +7,8 @@ mod inspection;
 #[cfg(debug_assertions)]
 mod ionapi_prototype;
 mod mapping;
+mod metadata;
+mod migration;
 mod model;
 mod plan;
 mod profile;
@@ -91,6 +94,7 @@ pub fn run() {
     let builder = tauri::Builder::default()
         .manage(WorkerState::default())
         .manage(ProjectState::default())
+        .manage(connection::ConnectionState::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init());
 
@@ -104,6 +108,7 @@ pub fn run() {
             project::project_close,
             project::project_current,
             project::project_add_target,
+            project::project_remove_target,
             targets::target_list,
             settings::recent_projects,
             source::source_link,
@@ -125,6 +130,15 @@ pub fn run() {
             customer::customer_policy_get,
             customer::customer_policy_save,
             project::project_set_context,
+            project::project_bind_tenant,
+            connection::ion_load,
+            connection::ion_restore,
+            connection::ion_connect,
+            connection::ion_status,
+            connection::ion_forget,
+            metadata::metadata_status,
+            metadata::metadata_refresh,
+            metadata::metadata_clear,
             mapping::mapping_get,
             mapping::mapping_suggest,
             mapping::mapping_save,
@@ -132,6 +146,8 @@ pub fn run() {
             validation::validation_apply,
             validation::validation_issues,
             validation::validation_export,
+            migration::migration_set_get,
+            migration::migration_set_check,
             inspect_csv,
             inspect_sample,
             ionapi_prototype::prototype_load_ionapi,
@@ -154,6 +170,7 @@ pub fn run() {
         project::project_close,
         project::project_current,
         project::project_add_target,
+        project::project_remove_target,
         targets::target_list,
         settings::recent_projects,
         source::source_link,
@@ -175,13 +192,24 @@ pub fn run() {
         customer::customer_policy_get,
         customer::customer_policy_save,
         project::project_set_context,
+        project::project_bind_tenant,
+        connection::ion_load,
+        connection::ion_restore,
+        connection::ion_connect,
+        connection::ion_status,
+        connection::ion_forget,
+        metadata::metadata_status,
+        metadata::metadata_refresh,
+        metadata::metadata_clear,
         mapping::mapping_get,
         mapping::mapping_suggest,
         mapping::mapping_save,
         validation::validation_get,
         validation::validation_apply,
         validation::validation_issues,
-        validation::validation_export
+        validation::validation_export,
+        migration::migration_set_get,
+        migration::migration_set_check
     ]);
 
     builder
