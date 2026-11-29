@@ -176,6 +176,10 @@ impl Project {
         self.write_manifest()
     }
 
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
     pub fn linked_sources(&self) -> Vec<(String, SourceRef)> {
         self.manifest
             .target_runs

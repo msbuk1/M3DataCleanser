@@ -25,6 +25,7 @@ try {
         --workpath (Join-Path $build "work") `
         --specpath $build `
         --hidden-import openpyxl `
+        --hidden-import recipes `
         --exclude-module PySide6 `
         --exclude-module PyQt5 `
         --exclude-module PyQt6 `

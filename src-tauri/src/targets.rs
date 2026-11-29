@@ -24,7 +24,7 @@ pub fn load_targets(app: &AppHandle) -> Result<Vec<TargetSummary>, String> {
     load_targets_from_dir(&directory)
 }
 
-fn targets_dir(app: &AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn targets_dir(app: &AppHandle) -> Result<PathBuf, String> {
     #[cfg(debug_assertions)]
     {
         let _ = app;

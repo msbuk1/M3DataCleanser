@@ -14,6 +14,11 @@ from pathlib import Path
 
 import pandas as pd
 
+try:
+    from .recipes import run_plan, write_issues, write_trace
+except ImportError:  # PyInstaller and direct script execution
+    from recipes import run_plan, write_issues, write_trace
+
 CSV_ENCODINGS = ("utf-8-sig", "cp1252", "latin-1")
 CSV_DELIMITERS = (",", ";", "\t", "|")
 CSV_SAMPLE_BYTES = 64 * 1024
@@ -218,16 +223,74 @@ def read_table(path: str, output_path: str) -> dict:
     }
 
 
+def apply_plan(path: str, output_path: str, payload: dict) -> dict:
+    source = Path(path)
+    if not source.is_file():
+        raise FileNotFoundError(f"Source table not found: {source}")
+
+    plan = payload.get("plan") or {}
+    tables = payload.get("tables") or []
+    trace_column = payload.get("trace_column")
+    trace_path = payload.get("trace_path")
+    issues_path = payload.get("issues_path")
+
+    frame = pd.read_parquet(source)
+    result = run_plan(frame, plan, tables=tables, trace_column=trace_column)
+    cleaned = result.pop("frame")
+    trace = result.pop("trace")
+    issues = result.pop("issues")
+    trace_stages = result.pop("trace_stages")
+    stages = result.get("steps", [])
+
+    cleaned = cleaned[["src_row", *[column for column in cleaned.columns if column != "src_row"]]]
+    destination = Path(output_path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    cleaned.to_parquet(destination, index=False, engine="pyarrow")
+
+    if issues_path:
+        issues_destination = Path(issues_path)
+        issues_destination.parent.mkdir(parents=True, exist_ok=True)
+        write_issues(issues, issues_destination)
+
+    if trace is not None:
+        trace_destination = Path(trace_path) if trace_path else None
+        if trace_destination is None:
+            raise ValueError("trace_path is required when trace_column is set")
+        trace_destination.parent.mkdir(parents=True, exist_ok=True)
+        write_trace(trace, trace_destination)
+
+    return {
+        "table_path": str(destination),
+        "rows_before": result["rows_before"],
+        "rows_after": result["rows_after"],
+        "changed": result["changed"],
+        "removed": result["removed"],
+        "skipped": result["skipped"],
+        "unmapped": result["unmapped"],
+        "blocking": result["blocking"],
+        "steps": stages,
+        "trace_path": str(trace_path) if trace is not None and trace_path else None,
+        "trace_stages": trace_stages,
+    }
+
+
 def handle(request: dict) -> dict:
     request_id = str(request.get("id", ""))
     try:
         operation = request.get("op")
         if operation == "ping":
             return {"id": request_id, "ok": True, "result": {"ready": True}}
-        if operation != "read_table":
-            raise ValueError(f"unsupported operation: {operation}")
-        result = read_table(str(request["path"]), str(request["output_path"]))
-        return {"id": request_id, "ok": True, "result": result}
+        if operation == "read_table":
+            result = read_table(str(request["path"]), str(request["output_path"]))
+            return {"id": request_id, "ok": True, "result": result}
+        if operation == "apply_plan":
+            result = apply_plan(
+                str(request["path"]),
+                str(request["output_path"]),
+                request.get("payload") or {},
+            )
+            return {"id": request_id, "ok": True, "result": result}
+        raise ValueError(f"unsupported operation: {operation}")
     except Exception as error:
         return {"id": request_id, "ok": False, "error": str(error)}
 

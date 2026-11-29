@@ -1,11 +1,15 @@
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 #[derive(Debug, Serialize)]
 pub struct AdapterRequest {
     pub id: String,
     pub op: String,
     pub path: String,
-    pub output_path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub payload: Option<Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -29,9 +33,60 @@ pub struct AdapterResponse {
     pub id: String,
     pub ok: bool,
     #[serde(default)]
-    pub result: Option<ReadTableResult>,
+    pub result: Option<Value>,
     #[serde(default)]
     pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StepRunSummary {
+    pub step_id: String,
+    pub op: String,
+    pub column: Option<String>,
+    pub status: String,
+    pub rows_before: u64,
+    pub rows_after: u64,
+    pub changed: u64,
+    pub removed: u64,
+    pub skipped: u64,
+    pub unmapped_count: u64,
+    #[serde(default)]
+    pub unmapped_values: Vec<String>,
+    #[serde(default)]
+    pub over_length_values: Vec<String>,
+    #[serde(default)]
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TraceStageMeta {
+    pub index: u64,
+    pub label: String,
+    pub step_id: Option<String>,
+    pub op: String,
+    pub column: String,
+    pub changed: u64,
+    #[serde(default)]
+    pub removed: u64,
+    pub rows: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PlanApplyResult {
+    pub table_path: String,
+    #[serde(default)]
+    pub trace_path: Option<String>,
+    pub rows_before: u64,
+    pub rows_after: u64,
+    pub changed: u64,
+    pub removed: u64,
+    pub skipped: u64,
+    pub unmapped: u64,
+    #[serde(default)]
+    pub blocking: bool,
+    pub steps: Vec<StepRunSummary>,
+    #[serde(default)]
+    pub trace_stages: Vec<TraceStageMeta>,
 }
 
 #[derive(Debug, Clone, Serialize)]

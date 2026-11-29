@@ -1,12 +1,15 @@
 mod adapter;
+mod conversion;
 mod inspection;
 #[cfg(debug_assertions)]
 mod ionapi_prototype;
 mod model;
+mod plan;
 mod profile;
 mod project;
 mod settings;
 mod source;
+mod table_page;
 mod targets;
 
 use std::path::PathBuf;
@@ -105,6 +108,15 @@ pub fn run() {
             source::source_status,
             source::source_unlink,
             source::project_source_check,
+            plan::plan_get,
+            plan::plan_save,
+            plan::plan_apply,
+            plan::plan_page,
+            plan::plan_trace_page,
+            conversion::conversion_list,
+            conversion::conversion_coverage,
+            conversion::conversion_import_csv,
+            conversion::conversion_delete_custom,
             inspect_csv,
             inspect_sample,
             ionapi_prototype::prototype_load_ionapi,
@@ -134,7 +146,16 @@ pub fn run() {
         source::source_page,
         source::source_status,
         source::source_unlink,
-        source::project_source_check
+        source::project_source_check,
+        plan::plan_get,
+        plan::plan_save,
+        plan::plan_apply,
+        plan::plan_page,
+        plan::plan_trace_page,
+        conversion::conversion_list,
+        conversion::conversion_coverage,
+        conversion::conversion_import_csv,
+        conversion::conversion_delete_custom
     ]);
 
     builder

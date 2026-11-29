@@ -3,13 +3,14 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use serde_json::Value;
 use tauri::AppHandle;
 use tauri_plugin_shell::ShellExt;
 use tauri_plugin_shell::process::CommandEvent;
 use tokio::sync::{mpsc, oneshot};
 use uuid::Uuid;
 
-use crate::model::{AdapterRequest, AdapterResponse, ReadTableResult};
+use crate::model::{AdapterRequest, AdapterResponse, PlanApplyResult, ReadTableResult};
 
 fn take_line(buffer: &mut Vec<u8>) -> Option<String> {
     let position = buffer.iter().position(|byte| *byte == b'\n')?;
@@ -24,7 +25,7 @@ fn take_line(buffer: &mut Vec<u8>) -> Option<String> {
 struct WorkerCommand {
     id: String,
     request: AdapterRequest,
-    reply: oneshot::Sender<Result<ReadTableResult, String>>,
+    reply: oneshot::Sender<Result<Value, String>>,
 }
 
 #[derive(Clone)]
@@ -64,8 +65,7 @@ fn start(app: &AppHandle) -> Result<SidecarClient, String> {
     let worker_alive = alive.clone();
 
     tauri::async_runtime::spawn(async move {
-        let mut pending: HashMap<String, oneshot::Sender<Result<ReadTableResult, String>>> =
-            HashMap::new();
+        let mut pending: HashMap<String, oneshot::Sender<Result<Value, String>>> = HashMap::new();
         let mut stdout = Vec::new();
         let mut receiver = receiver;
         loop {
@@ -99,7 +99,7 @@ fn start(app: &AppHandle) -> Result<SidecarClient, String> {
                                     continue;
                                 };
                                 let result = if response.ok {
-                                    response.result.ok_or_else(|| "Python adapter returned no table".to_string())
+                                    response.result.ok_or_else(|| "Python adapter returned no result".to_string())
                                 } else {
                                     Err(response.error.unwrap_or_else(|| "Python adapter failed".to_string()))
                                 };
@@ -135,14 +135,45 @@ pub async fn read_table(
     source: &Path,
     output_path: &Path,
 ) -> Result<ReadTableResult, String> {
-    let client = state.client(app)?;
     let id = Uuid::new_v4().to_string();
     let request = AdapterRequest {
         id: id.clone(),
         op: "read_table".into(),
         path: source.to_string_lossy().into_owned(),
-        output_path: output_path.to_string_lossy().into_owned(),
+        output_path: Some(output_path.to_string_lossy().into_owned()),
+        payload: None,
     };
+    let value = send_client(state.client(app)?, id, request).await?;
+    serde_json::from_value::<ReadTableResult>(value)
+        .map_err(|error| format!("Python adapter returned an invalid table result: {error}"))
+}
+
+pub async fn apply_plan(
+    app: &AppHandle,
+    state: &WorkerState,
+    source_table: &Path,
+    output_path: &Path,
+    payload: Value,
+) -> Result<PlanApplyResult, String> {
+    let client = state.client(app)?;
+    let id = Uuid::new_v4().to_string();
+    let request = AdapterRequest {
+        id: id.clone(),
+        op: "apply_plan".into(),
+        path: source_table.to_string_lossy().into_owned(),
+        output_path: Some(output_path.to_string_lossy().into_owned()),
+        payload: Some(payload),
+    };
+    let value = send_client(client, id, request).await?;
+    serde_json::from_value::<PlanApplyResult>(value)
+        .map_err(|error| format!("Python adapter returned an invalid plan result: {error}"))
+}
+
+async fn send_client(
+    client: SidecarClient,
+    id: String,
+    request: AdapterRequest,
+) -> Result<Value, String> {
     let (reply, wait) = oneshot::channel();
     client
         .commands

@@ -42,19 +42,19 @@ Settings live in `.settings.json` (gitignored, local only). Environment variable
 
 ## M3 Migration Workbench (Tauri 2)
 
-The Tauri workbench currently implements the project shell and source intake over the proven Rust-domain + narrow Python-adapter seam:
+The Tauri workbench currently implements the project shell, source intake, and the first cleansing-plan slice over the proven Rust-domain + narrow Python-adapter seam:
 
 ```text
 Svelte frontend
   → Tauri command
-  → Rust-owned source reference, profile, and paging
-  → Python pandas adapter (CSV / XLSX)
+  → Rust-owned source reference, profile, plan, and conversion tables
+  → Python pandas adapter (CSV / XLSX / recipes)
   → canonical Parquet with src_row
-  → Rust/Polars profile findings
-  → paged preview (50 rows by default)
+  → cleaned Parquet + issues Parquet + column trace
+  → Rust/Polars paged preview and profile findings
 ```
 
-It proves the cross-language seam and Windows packaging path. It is not yet the full M3 cleansing application. The vertical-slice plan is in `BUILD_PLAN.md`; Slice 1 and Slice 2 results are in `docs/slice1-results.md` and `docs/slice2-results.md`, and packaging history is in `docs/packaging-results.md`.
+It proves the cross-language seam and Windows packaging path. It is not yet the full M3 cleansing application. The vertical-slice plan is in `BUILD_PLAN.md`; Slice 1–3 results are in `docs/slice1-results.md`, `docs/slice2-results.md`, and `docs/slice3-results.md`, and packaging history is in `docs/packaging-results.md`.
 
 ### Prerequisites
 
@@ -77,6 +77,17 @@ npm run slice
 The workbench shell is the landing page: create or open a project, add the six curated targets, and reopen recent projects. Each target card can take one CSV, XLSX, or XLSM source. The source file stays where it is; the project stores its path, SHA-256, size, and row/column counts. A canonical Parquet table is cached by hash, and the source panel shows initial findings, per-column profiles, and a paged raw preview.
 
 Changing or moving a source marks the target stale and blocks the cached profile until the source is relinked. Slice 1 and Slice 2 evidence is in `docs/slice1-results.md` and `docs/slice2-results.md`.
+
+Each target also has an **Open plan** view:
+
+- ordered, enable/disable, reorder, and remove plan steps;
+- all eight legacy recipes plus `truncate`, `pattern`, `fill`, and conversion-table `lookup`;
+- a step inspector with per-step changed/removed/skipped counts;
+- raw → each applied step → final column trace, paged by `src_row`;
+- cleaned-table preview, conversion-table browser, curated and project-scoped tables, and CSV import;
+- source coverage, unmapped values, and over-length target values flagged as **Blocks approval**.
+
+Plans are saved under `<project>/plans/<target-run-id>.json`. Applying a plan writes cleaned Parquet, issues Parquet, and a column trace into the app cache, keyed by source hash, plan version, and conversion tables. The approval gate itself arrives in Slice 8; Slice 3 already surfaces the blocking over-length condition.
 
 The development connection/metadata/sample-inspection page is at `/prototype/connection` while `npm run tauri dev` is running. The sample intentionally contains a duplicate key, a blank key, and an overlong description so the Rust validation path is visible.
 
@@ -125,7 +136,8 @@ MI transaction metadata is the contract for validating mapping lengths, required
 - Rust/Polars reads that Parquet, profiles the raw values, and returns only paged previews.
 - The sidecar is a persistent supervised worker: pandas import cost is paid once.
 - Measured on the prototype machine: a 10,000-row source linked, profiled, and returned its first page in about 183 ms with the sidecar warm. Cold PyInstaller one-file startup was about 5.5 seconds in the earlier prototype.
-- The source sidecar is 60.62 MiB, includes `openpyxl`, and contains no PySide/PyQt/Qt modules.
+- A 10,000-row plan with two actions and a column trace applied in about 2.9 seconds; only the cleaned page and trace page cross the webview.
+- The source sidecar is 60.64 MiB, includes `openpyxl` and the pandas recipes, and contains no PySide/PyQt/Qt modules.
 
 ### Tauri checks and packaging
 

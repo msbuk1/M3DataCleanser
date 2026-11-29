@@ -3,6 +3,7 @@
   import { open } from "@tauri-apps/plugin-dialog";
   import { onMount } from "svelte";
 
+  import PlanPanel from "$lib/PlanPanel.svelte";
   import SourcePanel from "$lib/SourcePanel.svelte";
   import type {
     ProjectSnapshot,
@@ -54,6 +55,7 @@
   let notice = $state("");
   let tauri = $state(false);
   let selectedRunId = $state("");
+  let selectedPlanRunId = $state("");
   let sourceStatuses = $state<Record<string, SourceStatus>>({});
 
   let runs = $derived([...(project?.manifest.target_runs ?? [])].sort((a, b) => a.order - b.order));
@@ -61,6 +63,7 @@
     targets.filter((target) => !runs.some((run) => run.target_id === target.id)),
   );
   let selectedRun = $derived(runs.find((run) => run.id === selectedRunId) ?? null);
+  let selectedPlanRun = $derived(runs.find((run) => run.id === selectedPlanRunId) ?? null);
 
   $effect(() => {
     if (!availableTargets.some((target) => target.id === selectedTarget)) {
@@ -117,6 +120,7 @@
       });
       page = "project";
       selectedRunId = "";
+      selectedPlanRunId = "";
       sourceStatuses = {};
       await refreshRecent();
       notice = "Project created.";
@@ -130,6 +134,7 @@
       project = await invoke<ProjectSnapshot>("project_open", { folder: selected });
       page = "project";
       selectedRunId = "";
+      selectedPlanRunId = "";
       sourceStatuses = {};
       await refreshRecent();
       await checkSources();
@@ -149,6 +154,7 @@
     await invoke("project_close");
     project = null;
     selectedRunId = "";
+    selectedPlanRunId = "";
     sourceStatuses = {};
     notice = "Project closed.";
   }
@@ -217,7 +223,13 @@
   }
 
   function openSource(targetRun: TargetRun) {
+    selectedPlanRunId = "";
     selectedRunId = targetRun.id;
+  }
+
+  function openPlan(targetRun: TargetRun) {
+    selectedRunId = "";
+    selectedPlanRunId = targetRun.id;
   }
 
   function sourceState(targetRun: TargetRun): SourceStatus | null {
@@ -389,9 +401,14 @@
                     </span>
                   </div>
                   {#if run.source}
-                    <button class="target-open action" onclick={() => openSource(run)} disabled={busy}>
-                      {sourceState(run)?.state === "ok" || !sourceState(run) ? "Open source" : "Review source"}
-                    </button>
+                    <div class="target-actions">
+                      <button class="target-open action" onclick={() => openSource(run)} disabled={busy}>
+                        {sourceState(run)?.state === "ok" || !sourceState(run) ? "Open source" : "Review source"}
+                      </button>
+                      <button class="target-open plan" onclick={() => openPlan(run)} disabled={busy}>
+                        Open plan
+                      </button>
+                    </div>
                   {:else}
                     <button class="target-open action" onclick={() => addSource(run)} disabled={busy}>Add source</button>
                   {/if}
@@ -503,6 +520,17 @@
         project = snapshot;
         void checkSources();
       }}
+      onnotice={(message) => (notice = message)}
+    />
+  {/if}
+
+  {#if selectedPlanRun}
+    <PlanPanel
+      run={selectedPlanRun}
+      target={targetFor(selectedPlanRun)}
+      sourceStatus={sourceState(selectedPlanRun)}
+      onclose={() => (selectedPlanRunId = "")}
+      onproject={(snapshot) => (project = snapshot)}
       onnotice={(message) => (notice = message)}
     />
   {/if}
@@ -1092,6 +1120,24 @@
   .target-open.action:hover:not(:disabled) {
     border-color: #60a5fa;
     background: #eff6ff;
+  }
+  .target-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+    margin-top: 9px;
+  }
+  .target-actions .target-open {
+    margin-top: 0;
+  }
+  .target-open.plan {
+    border-style: solid;
+    border-color: #2563eb;
+    color: #fff;
+    background: #2563eb;
+  }
+  .target-open.plan:hover:not(:disabled) {
+    background: #1d4ed8;
   }
   .source-warn {
     color: #b45309;

@@ -78,6 +78,91 @@ def test_invalid_json_returns_an_error_without_stopping(tmp_path: Path):
         stop(process)
 
 
+def test_apply_plan_reads_parquet_and_writes_cleaned_issues_and_trace(tmp_path: Path):
+    source = tmp_path / "source.csv"
+    source.write_text(
+        "ITNO,COUNTRY\n  A  ,USA\nB,Sweden\n",
+        encoding="utf-8",
+    )
+    source_table = tmp_path / "source.parquet"
+    cleaned = tmp_path / "cleaned.parquet"
+    issues = tmp_path / "issues.parquet"
+    trace = tmp_path / "trace.parquet"
+
+    process = start_adapter()
+    try:
+        loaded = send(
+            process,
+            {
+                "id": "read",
+                "op": "read_table",
+                "path": str(source),
+                "output_path": str(source_table),
+            },
+        )
+        assert loaded["ok"] is True
+        applied = send(
+            process,
+            {
+                "id": "apply",
+                "op": "apply_plan",
+                "path": str(source_table),
+                "output_path": str(cleaned),
+                "payload": {
+                    "issues_path": str(issues),
+                    "trace_path": str(trace),
+                    "trace_column": "ITNO",
+                    "tables": [
+                        {
+                            "id": "curated.country",
+                            "domain": "country",
+                            "mappings": [
+                                {"from": "USA", "to": "US"},
+                                {"from": "US", "to": "US"},
+                                {"from": "Sweden", "to": "SE"},
+                                {"from": "SE", "to": "SE"},
+                            ],
+                        }
+                    ],
+                    "plan": {
+                        "version": 1,
+                        "steps": [
+                            {
+                                "id": "s1",
+                                "op": "trim",
+                                "label": "Trim item",
+                                "column": "ITNO",
+                                "params": {"mode": "both"},
+                                "enabled": True,
+                            },
+                            {
+                                "id": "s2",
+                                "op": "lookup",
+                                "label": "Map country",
+                                "column": "COUNTRY",
+                                "params": {"table_id": "curated.country"},
+                                "enabled": True,
+                            },
+                        ],
+                    },
+                },
+            },
+        )
+        assert applied["ok"] is True
+        result = applied["result"]
+        assert result["rows_before"] == 2
+        assert result["changed"] == 3
+        assert result["steps"][0]["changed"] == 1
+        assert result["steps"][1]["changed"] == 2
+        assert result["trace_stages"][0]["label"] == "Raw"
+        assert len(result["trace_stages"]) == 3
+        assert cleaned.is_file()
+        assert issues.is_file()
+        assert trace.is_file()
+    finally:
+        stop(process)
+
+
 def test_xlsx_reads_through_the_protocol(tmp_path: Path):
     source = tmp_path / "source.xlsx"
     workbook = openpyxl.Workbook()

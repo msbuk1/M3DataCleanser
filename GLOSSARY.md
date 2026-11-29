@@ -43,6 +43,26 @@ describe the Tauri product; where the two differ, the workbench term is explicit
 - **Canonical source table** — the Parquet cache keyed by the source SHA-256,
   with `src_row` first. It is derived data; the original CSV/XLSX remains
   authoritative, and the cache can be rebuilt from it.
+- **Cleansing plan** — an ordered list of recipe steps for one target run:
+  enable/disable, parameters, notes, and a version. One step targets one column;
+  table actions such as deduplication are explicit. Saved under
+  `<project>/plans/<target-run-id>.json`.
+- **Recipe step** — one deterministic pandas action: the eight legacy operations
+  (`trim`, `change_case`, `find_replace`, `normalize_number`, `normalize_date`,
+  `map_codes`, `fill_defaults`, `drop_duplicates`) plus `truncate`, `pattern`,
+  `fill`, and conversion-table `lookup`.
+- **Column trace** — the raw value and each applied step's value for one column,
+  keyed by `src_row`. A dedupe leaves later stages empty for removed rows.
+- **Conversion table** — a source-to-target mapping. Curated tables are shared
+  from `templates/code_tables.json`; project custom tables are imported from a
+  two-column CSV. Coverage reports mapped/unmapped values and over-length target
+  values against a declared field length.
+- **Over-length conversion** — a mapped target value longer than the destination
+  field. It is surfaced as **Blocks approval**; the approval gate is implemented
+  in Slice 8.
+- **Plan cache** — derived cleaned Parquet, issues Parquet, and column trace keyed
+  by source hash, plan version, and conversion tables. The cache can always be
+  rebuilt from the source and plan.
 - **Target** — one M3 MI target, composed of a template's field specs and the
   tenant code tables that apply to it: `fields`, `required`, `keys`, `defaults`,
   `code_columns`, `cross_checks`, `order`. Loaded by name through the catalogue.

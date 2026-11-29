@@ -232,6 +232,8 @@ Each slice is end-to-end: domain, persistence, UI, and tests. Slices can be deve
 
 ### Slice 3 — Cleansing plan, conversion tables, and column trace
 
+**Status:** locally implemented and exercised through the Tauri app; see `docs/slice3-results.md`. The approval gate itself lands in Slice 8; over-length conversions are already flagged as blocking.
+
 **Outcome:** A consultant builds an ordered cleansing plan, sees raw → each action → final for a column, saves it with the project, and gets reference-backed conversions with coverage and length checks.
 
 **Build**
@@ -545,6 +547,6 @@ Each slice is end-to-end: domain, persistence, UI, and tests. Slices can be deve
 
 1. Slice 1 is locally implemented and packaged; see `docs/slice1-results.md`. Clean-VM, WebView2-absent, and signing checks remain in Slice 10.
 2. Slice 2 is locally implemented; see `docs/slice2-results.md`. Source intake, raw profiling, paging, and hash/relink are green.
-3. Start Slice 3: the cleansing plan, the eight legacy recipes, conversion tables, and the column-trace UI.
-4. Build the golden fixture directory and the Python/Tauri comparison harness before porting the rest of the recipe behavior.
+3. Slice 3 is locally implemented; see `docs/slice3-results.md`. The plan, recipes, conversion tables, column trace, and plan cache are green.
+4. Start Slice 4: mapping and validation against the MI contract, with the shared golden fixture harness extended to issues and exports.
 5. Keep `/prototype/connection` development-only; it is not the release shell.

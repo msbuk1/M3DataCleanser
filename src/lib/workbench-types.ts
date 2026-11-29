@@ -135,3 +135,127 @@ export type SourcePage = {
   columns: ColumnInfo[];
   rows: (string | number | boolean | null)[][];
 };
+
+export type PlanParams = {
+  mode?: "both" | "leading" | "trailing";
+  collapse_inner?: boolean;
+  case?: "upper" | "lower" | "title";
+  find?: string;
+  replace?: string;
+  regex?: boolean;
+  whole_cell?: boolean;
+  case_sensitive?: boolean;
+  output_type?: "decimal" | "int";
+  dayfirst?: boolean;
+  table_id?: string;
+  domain?: string;
+  unmapped?: "keep" | "blank";
+  fill_value?: string;
+  value?: string;
+  length?: number;
+  format?: "digits" | "e164";
+  subset?: string[];
+  keep?: "first" | "last";
+};
+
+export type PlanStep = {
+  id: string;
+  op: string;
+  label: string;
+  column: string | null;
+  params: PlanParams;
+  enabled: boolean;
+  note: string;
+};
+
+export type CleansingPlan = {
+  schema_version: number;
+  version: number;
+  updated_at: number;
+  notes: string;
+  steps: PlanStep[];
+};
+
+export type PlanSaveResult = { project: ProjectSnapshot; plan: CleansingPlan };
+
+export type StepRunSummary = {
+  step_id: string;
+  op: string;
+  column: string | null;
+  status: "applied" | "disabled" | "skipped" | string;
+  rows_before: number;
+  rows_after: number;
+  changed: number;
+  removed: number;
+  skipped: number;
+  unmapped_count: number;
+  unmapped_values: string[];
+  over_length_values: string[];
+  message: string;
+};
+
+export type TraceStageMeta = {
+  index: number;
+  label: string;
+  step_id: string | null;
+  op: string;
+  column: string;
+  changed: number;
+  removed: number;
+  rows: number;
+};
+
+export type PlanApplyResult = {
+  table_path: string;
+  trace_path: string | null;
+  rows_before: number;
+  rows_after: number;
+  changed: number;
+  removed: number;
+  skipped: number;
+  unmapped: number;
+  blocking: boolean;
+  steps: StepRunSummary[];
+  trace_stages: TraceStageMeta[];
+};
+
+export type PlanPage = {
+  target_run_id: string;
+  offset: number;
+  limit: number;
+  total_rows: number;
+  columns: ColumnInfo[];
+  rows: (string | number | boolean | null)[][];
+};
+
+export type PlanTracePage = PlanPage & {
+  column: string;
+  stages: TraceStageMeta[];
+};
+
+export type ConversionMapping = { from: string; to: string; note: string };
+
+export type ConversionTable = {
+  id: string;
+  name: string;
+  domain: string | null;
+  scope: "shared" | "project" | string;
+  source_kind: string;
+  source_label: string;
+  target_length: number | null;
+  note: string;
+  mappings: ConversionMapping[];
+};
+
+export type ConversionCoverage = {
+  table_id: string;
+  table_name: string;
+  column: string;
+  total_distinct: number;
+  mapped: number;
+  unmapped: number;
+  mapped_pct: number;
+  target_length: number | null;
+  unmapped_values: string[];
+  over_length_values: string[];
+};

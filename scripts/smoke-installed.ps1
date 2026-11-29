@@ -50,13 +50,41 @@ $smokeDir = Join-Path $env:TEMP ("m3-sidecar-smoke-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Force -Path $smokeDir | Out-Null
 try {
     $tablePath = Join-Path $smokeDir "items.parquet"
+    $cleanedPath = Join-Path $smokeDir "items-cleaned.parquet"
+    $issuesPath = Join-Path $smokeDir "items-issues.parquet"
     $readRequest = [ordered]@{
         id = "read"
         op = "read_table"
         path = $sample.FullName
         output_path = $tablePath
     } | ConvertTo-Json -Compress
-    $requests = @('{"id":"ping","op":"ping"}', $readRequest) -join "`n"
+    $applyRequest = [ordered]@{
+        id = "apply"
+        op = "apply_plan"
+        path = $tablePath
+        output_path = $cleanedPath
+        payload = [ordered]@{
+            issues_path = $issuesPath
+            plan = [ordered]@{
+                schema_version = 1
+                version = 1
+                updated_at = 0
+                notes = "packaging smoke"
+                steps = @(
+                    [ordered]@{
+                        id = "s1"
+                        op = "trim"
+                        label = "Trim description"
+                        column = "DESC"
+                        params = [ordered]@{ mode = "both" }
+                        enabled = $true
+                        note = ""
+                    }
+                )
+            }
+        }
+    } | ConvertTo-Json -Compress -Depth 10
+    $requests = @('{"id":"ping","op":"ping"}', $readRequest, $applyRequest) -join "`n"
     $responses = $requests | & $sidecar 2>$null
     $responseText = ($responses | Out-String)
     if ($responseText -notmatch '"ready"\s*:\s*true') {
@@ -65,8 +93,17 @@ try {
     if ($responseText -notmatch '"row_count"') {
         throw "Installed sidecar did not read the bundled sample: $responseText"
     }
+    if ($responseText -notmatch '"steps"') {
+        throw "Installed sidecar did not apply a plan: $responseText"
+    }
     if (-not (Test-Path $tablePath)) {
         throw "Installed sidecar did not write the sample Parquet table"
+    }
+    if (-not (Test-Path $cleanedPath)) {
+        throw "Installed sidecar did not write the cleaned Parquet table"
+    }
+    if (-not (Test-Path $issuesPath)) {
+        throw "Installed sidecar did not write the issues Parquet table"
     }
 }
 finally {
