@@ -1,849 +1,1264 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import { open } from "@tauri-apps/plugin-dialog";
-  import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { onMount } from "svelte";
 
-  type ColumnInfo = { name: string; dtype: string };
-  type Issue = {
-    severity: string;
-    kind: string;
-    row: number | null;
-    field: string;
-    message: string;
-  };
-  type Inspection = {
-    source_path: string;
-    table_path: string;
-    row_count: number;
-    columns: ColumnInfo[];
-    issues: Issue[];
-    preview: Record<string, unknown>[];
-    elapsed_ms: number;
-  };
-  type M3Connection = {
-    connected: boolean;
-    environment: string;
-    user_id: string | null;
-    company: string | null;
-    division: string | null;
-    language: string | null;
-    date_format: string | null;
-    message: string;
-  };
-  type IonApiSummary = {
-    source_file: string;
-    tenant: string;
-    ion_api_base: string;
-    redirect_uri: string;
-    remembered: boolean;
-  };
-  type M3FieldMetadata = {
-    name: string;
-    data_type: string | null;
-    length: string | null;
-    description: string | null;
-  };
-  type M3ProgramSummary = {
-    program_name: string;
-    description: string | null;
-  };
-  type M3TransactionSummary = {
-    transaction_name: string;
-    description: string | null;
-  };
-  type M3TableSummary = {
-    table_name: string;
-    description: string | null;
-  };
-  type M3TableColumn = {
-    name: string;
-    data_type: string | null;
-    length: string | null;
-    decimals: string | null;
-    key_count: string | null;
-    description: string | null;
-  };
+  import SourcePanel from "$lib/SourcePanel.svelte";
+  import type {
+    ProjectSnapshot,
+    RecentProject,
+    SourceLinkResult,
+    SourceStatus,
+    SourceStatusCheck,
+    TargetRun,
+    TargetSummary,
+  } from "$lib/workbench-types";
 
-  const MI_CATALOG: { program: string; transactions: string[] }[] = [
-    { program: "CRS610MI", transactions: ["LstByNumber", "Add", "GetBasicData"] },
-    { program: "CRS620MI", transactions: ["AddSupplier"] },
-    { program: "MMS200MI", transactions: ["AddItmBasic", "AddItmFac", "AddItmWhs"] },
-    { program: "PDS001MI", transactions: ["Add"] },
-    { program: "MNS150MI", transactions: ["GetUserData"] },
-    { program: "MRS001MI", transactions: ["LstAdtFieldInf"] },
+  type Surface = "project" | "reference" | "settings";
+
+  const referenceCards = [
+    {
+      code: "MI",
+      title: "MI contracts",
+      body: "Program and transaction input fields, required flags, lengths, and descriptions.",
+      slice: "Slice 6",
+    },
+    {
+      code: "TBL",
+      title: "M3 tables",
+      body: "Advisory physical table and column context from MDP.",
+      slice: "Slice 6",
+    },
+    {
+      code: "CNV",
+      title: "Conversion tables",
+      body: "Shared reference values, project aliases, coverage, and confidence.",
+      slice: "Slices 3 and 6",
+    },
+    {
+      code: "REC",
+      title: "M3 records",
+      body: "Target-scoped Lst/Get lookup for existing or loaded records.",
+      slice: "Slice 7",
+    },
   ];
 
-  let inspection = $state<Inspection | null>(null);
+  let page = $state<Surface>("project");
+  let project = $state<ProjectSnapshot | null>(null);
+  let targets = $state<TargetSummary[]>([]);
+  let recent = $state<RecentProject[]>([]);
+  let projectName = $state("Nordic rollout");
+  let selectedTarget = $state("");
   let busy = $state(false);
   let error = $state("");
-  let activeView = $state<"preview" | "issues">("preview");
+  let notice = $state("");
+  let tauri = $state(false);
+  let selectedRunId = $state("");
+  let sourceStatuses = $state<Record<string, SourceStatus>>({});
 
-  let ionapi = $state<IonApiSummary | null>(null);
-  let ionAuthReady = $state(false);
-  let ionBusy = $state(false);
-  let ionError = $state("");
-  let ionConnection = $state<M3Connection | null>(null);
+  let runs = $derived([...(project?.manifest.target_runs ?? [])].sort((a, b) => a.order - b.order));
+  let availableTargets = $derived(
+    targets.filter((target) => !runs.some((run) => run.target_id === target.id)),
+  );
+  let selectedRun = $derived(runs.find((run) => run.id === selectedRunId) ?? null);
 
-  let programChoice = $state("CRS610MI");
-  let customProgram = $state("");
-  let transactionChoice = $state("LstByNumber");
-  let customTransaction = $state("");
-  let metadataTransactionType = $state("O");
-  let metadataFields = $state<M3FieldMetadata[]>([]);
-  let metadataBusy = $state(false);
-  let metadataError = $state("");
-  let programs = $state<M3ProgramSummary[]>([]);
-  let programBusy = $state(false);
-  let programError = $state("");
-  let liveTransactions = $state<{ program: string; items: M3TransactionSummary[] } | null>(null);
-  let transactionBusy = $state(false);
-  let transactionError = $state("");
-  let programOptions = $derived(
-    programs.length > 0
-      ? programs.map((program) => program.program_name)
-      : MI_CATALOG.map((entry) => entry.program),
-  );
-  let effectiveProgram = $derived(
-    programChoice === "__custom__" ? customProgram.trim() : programChoice,
-  );
-  let effectiveTransaction = $derived(
-    transactionChoice === "__custom__" ? customTransaction.trim() : transactionChoice,
-  );
-  let transactionSuggestions = $derived.by(() => {
-    if (liveTransactions?.program === programChoice && liveTransactions.items.length > 0) {
-      return liveTransactions.items.map((transaction) => transaction.transaction_name);
+  $effect(() => {
+    if (!availableTargets.some((target) => target.id === selectedTarget)) {
+      selectedTarget = availableTargets[0]?.id ?? "";
     }
-    return MI_CATALOG.find((entry) => entry.program === programChoice)?.transactions ?? [];
   });
-
-  let tables = $state<M3TableSummary[]>([]);
-  let tableName = $state("");
-  let tableColumns = $state<M3TableColumn[]>([]);
-  let tableBusy = $state(false);
-  let tableError = $state("");
 
   onMount(() => {
-    let unlisteners: UnlistenFn[] = [];
-    const listeners = [
-      listen("ionapi-auth-complete", () => {
-        ionAuthReady = true;
-        ionError = "";
-        void loadProgramCatalog(false);
-      }),
-      listen<string>("ionapi-auth-failed", (event) => {
-        ionAuthReady = false;
-        ionError = event.payload;
-      }),
-    ];
-    Promise.all(listeners).then((stops) => {
-      unlisteners = stops;
-    }).catch((reason) => {
-      ionError = String(reason);
-    });
-    void restoreIonapi();
-    return () => unlisteners.forEach((stop) => stop());
+    tauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+    if (!tauri) {
+      error = "This workbench shell runs inside Tauri. Start it with npm run tauri dev.";
+      return;
+    }
+    void load();
   });
 
-  async function run(command: "inspect_csv" | "inspect_sample", path?: string) {
+  async function load() {
+    try {
+      targets = await invoke<TargetSummary[]>("target_list");
+    } catch (reason) {
+      error = String(reason);
+    }
+    try {
+      recent = await invoke<RecentProject[]>("recent_projects");
+    } catch {
+      // Recent projects are optional for the shell to open.
+    }
+    try {
+      project = await invoke<ProjectSnapshot | null>("project_current");
+    } catch {
+      // No current project is a valid starting state.
+    }
+    if (project) {
+      await checkSources();
+    }
+  }
+
+  async function chooseFolder(title: string): Promise<string | null> {
+    const selected = await open({ directory: true, multiple: false, title });
+    return typeof selected === "string" ? selected : null;
+  }
+
+  async function createProject() {
+    if (!projectName.trim()) {
+      error = "Enter a project name.";
+      return;
+    }
+    const folder = await chooseFolder("Choose an empty project folder");
+    if (!folder) return;
+    await run(async () => {
+      project = await invoke<ProjectSnapshot>("project_create", {
+        folder,
+        name: projectName.trim(),
+      });
+      page = "project";
+      selectedRunId = "";
+      sourceStatuses = {};
+      await refreshRecent();
+      notice = "Project created.";
+    });
+  }
+
+  async function openProject(folder?: string) {
+    const selected = folder ?? (await chooseFolder("Choose a project folder"));
+    if (!selected) return;
+    await run(async () => {
+      project = await invoke<ProjectSnapshot>("project_open", { folder: selected });
+      page = "project";
+      selectedRunId = "";
+      sourceStatuses = {};
+      await refreshRecent();
+      await checkSources();
+      notice = "Project opened.";
+    });
+  }
+
+  async function saveProject() {
+    await run(async () => {
+      project = await invoke<ProjectSnapshot>("project_save");
+      await refreshRecent();
+      notice = "Project saved.";
+    });
+  }
+
+  async function closeProject() {
+    await invoke("project_close");
+    project = null;
+    selectedRunId = "";
+    sourceStatuses = {};
+    notice = "Project closed.";
+  }
+
+  async function addTarget() {
+    if (!selectedTarget) return;
+    await run(async () => {
+      project = await invoke<ProjectSnapshot>("project_add_target", {
+        targetId: selectedTarget,
+      });
+      await refreshRecent();
+      notice = "Target added to the project.";
+    });
+  }
+
+  async function refreshRecent() {
+    try {
+      recent = await invoke<RecentProject[]>("recent_projects");
+    } catch {
+      // Keep the current list if the recent-projects file cannot be read.
+    }
+  }
+
+  async function checkSources() {
+    if (!project) {
+      sourceStatuses = {};
+      return;
+    }
+    try {
+      const result = await invoke<SourceStatusCheck>("project_source_check");
+      project = result.project;
+      sourceStatuses = Object.fromEntries(
+        result.statuses.map((status) => [status.target_run_id, status]),
+      );
+    } catch {
+      // Source status is advisory; opening or linking a source still reports its own error.
+    }
+  }
+
+  async function chooseSourceFile(): Promise<string | null> {
+    const selected = await open({
+      multiple: false,
+      title: "Choose a CSV or XLSX source",
+      filters: [
+        { name: "Source files", extensions: ["csv", "xlsx", "xlsm"] },
+        { name: "CSV", extensions: ["csv"] },
+        { name: "Excel", extensions: ["xlsx", "xlsm"] },
+      ],
+    });
+    return typeof selected === "string" ? selected : null;
+  }
+
+  async function addSource(targetRun: TargetRun) {
+    const selected = await chooseSourceFile();
+    if (!selected) return;
+    await run(async () => {
+      const result = await invoke<SourceLinkResult>("source_link", {
+        targetRunId: targetRun.id,
+        path: selected,
+      });
+      project = result.project;
+      selectedRunId = targetRun.id;
+      await checkSources();
+      notice = "Source linked and profiled.";
+    });
+  }
+
+  function openSource(targetRun: TargetRun) {
+    selectedRunId = targetRun.id;
+  }
+
+  function sourceState(targetRun: TargetRun): SourceStatus | null {
+    return sourceStatuses[targetRun.id] ?? null;
+  }
+
+  function sourceLabel(targetRun: TargetRun): string {
+    if (!targetRun.source) return "None";
+    const state = sourceStatuses[targetRun.id]?.state;
+    if (!state || state === "ok") return "Linked";
+    if (state === "stale") return "Changed";
+    if (state === "missing") return "Missing";
+    return "Unreadable";
+  }
+
+  async function run(operation: () => Promise<void>) {
     busy = true;
     error = "";
+    notice = "";
     try {
-      inspection = await invoke<Inspection>(command, path ? { path } : {});
-      activeView = "preview";
+      await operation();
     } catch (reason) {
-      inspection = null;
       error = String(reason);
     } finally {
       busy = false;
     }
   }
 
-  async function chooseCsv() {
-    const selected = await open({
-      multiple: false,
-      filters: [{ name: "CSV files", extensions: ["csv"] }],
+  function formatTimestamp(seconds: number): string {
+    if (!seconds) return "—";
+    return new Date(seconds * 1000).toLocaleString(undefined, {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
     });
-    if (typeof selected === "string") {
-      await run("inspect_csv", selected);
-    }
   }
 
-  async function restoreIonapi() {
-    try {
-      const restored = await invoke<IonApiSummary | null>("prototype_restore_ionapi");
-      if (restored) {
-        ionapi = restored;
-        void loadProgramCatalog(false);
-      }
-    } catch (reason) {
-      ionError = String(reason);
-    }
+  function statusLabel(status: string): string {
+    const labels: Record<string, string> = {
+      "not-started": "Not started",
+      "in-progress": "In progress",
+      validated: "Validated",
+      approved: "Approved",
+      uploaded: "Uploaded",
+      blocked: "Blocked",
+      stale: "Source changed",
+    };
+    return labels[status] ?? status;
   }
 
-  async function chooseIonapi() {
-    const selected = await open({
-      multiple: false,
-      filters: [{ name: "ION API configuration", extensions: ["ionapi"] }],
-    });
-    if (typeof selected !== "string") return;
-    ionBusy = true;
-    ionError = "";
-    ionConnection = null;
-    ionAuthReady = false;
-    try {
-      ionapi = await invoke<IonApiSummary>("prototype_load_ionapi", { path: selected });
-    } catch (reason) {
-      ionapi = null;
-      ionError = String(reason);
-    } finally {
-      ionBusy = false;
-    }
-  }
-
-  async function startIonapiAuth() {
-    ionBusy = true;
-    ionError = "";
-    ionAuthReady = false;
-    ionConnection = null;
-    try {
-      await invoke("prototype_start_ionapi_auth");
-    } catch (reason) {
-      ionError = String(reason);
-    } finally {
-      ionBusy = false;
-    }
-  }
-
-  async function testIonapiConnection() {
-    ionBusy = true;
-    ionError = "";
-    ionConnection = null;
-    try {
-      ionConnection = await invoke<M3Connection>("prototype_test_ionapi_connection");
-    } catch (reason) {
-      ionError = String(reason);
-    } finally {
-      ionBusy = false;
-    }
-  }
-
-  function selectProgram(event: Event) {
-    programChoice = (event.currentTarget as HTMLSelectElement).value;
-    metadataFields = [];
-    metadataError = "";
-    transactionError = "";
-    liveTransactions = null;
-    if (programChoice === "__custom__") {
-      transactionChoice = "__custom__";
-      customTransaction = "";
-      return;
-    }
-    const transactions = MI_CATALOG.find((entry) => entry.program === programChoice)?.transactions
-      ?? [];
-    transactionChoice = transactions[0] ?? "__custom__";
-    customTransaction = "";
-    void loadProgramTransactions(false);
-  }
-
-  function selectTransaction(event: Event) {
-    transactionChoice = (event.currentTarget as HTMLSelectElement).value;
-    metadataFields = [];
-    metadataError = "";
-  }
-
-  async function loadProgramCatalog(refresh = false) {
-    programBusy = true;
-    programError = "";
-    try {
-      programs = await invoke<M3ProgramSummary[]>("prototype_program_catalog", { refresh });
-      if (
-        programChoice !== "__custom__"
-        && !programs.some((program) => program.program_name === programChoice)
-      ) {
-        const preferred = programs.find(
-          (program) => program.program_name.toUpperCase() === "CRS610MI",
-        ) ?? programs[0];
-        if (preferred) {
-          programChoice = preferred.program_name;
-          const known = MI_CATALOG.find((entry) => entry.program === programChoice);
-          transactionChoice = known?.transactions[0] ?? "__custom__";
-        }
-      }
-      if (programChoice !== "__custom__") {
-        void loadProgramTransactions(false);
-      }
-    } catch (reason) {
-      programError = String(reason);
-    } finally {
-      programBusy = false;
-    }
-  }
-
-  async function loadProgramTransactions(refresh = false) {
-    if (programChoice === "__custom__") return;
-    transactionBusy = true;
-    transactionError = "";
-    const program = programChoice;
-    try {
-      const items = await invoke<M3TransactionSummary[]>("prototype_m3_program_transactions", {
-        program,
-        refresh,
-      });
-      if (programChoice !== program) return;
-      liveTransactions = { program, items };
-      if (
-        items.length > 0
-        && !items.some((transaction) => transaction.transaction_name === transactionChoice)
-      ) {
-        transactionChoice = items[0].transaction_name;
-      }
-    } catch (reason) {
-      if (programChoice === program) {
-        transactionError = String(reason);
-      }
-    } finally {
-      transactionBusy = false;
-    }
-  }
-
-  async function loadTransactionMetadata() {
-    metadataBusy = true;
-    metadataError = "";
-    metadataFields = [];
-    try {
-      metadataFields = await invoke<M3FieldMetadata[]>("prototype_m3_transaction_metadata", {
-        program: effectiveProgram,
-        transaction: effectiveTransaction,
-        transactionType: metadataTransactionType,
-      });
-    } catch (reason) {
-      metadataError = String(reason);
-    } finally {
-      metadataBusy = false;
-    }
-  }
-
-  async function loadTableCatalog(refresh = false) {
-    tableBusy = true;
-    tableError = "";
-    try {
-      tables = await invoke<M3TableSummary[]>("prototype_table_catalog", { refresh });
-      if (!tableName.trim() || !tables.some((table) => table.table_name === tableName)) {
-        tableName = tables.find((table) => table.table_name.toUpperCase() === "OCUSMA")?.table_name
-          ?? tables[0]?.table_name
-          ?? "";
-      }
-    } catch (reason) {
-      tableError = String(reason);
-    } finally {
-      tableBusy = false;
-    }
-  }
-
-  async function loadTableColumns() {
-    tableBusy = true;
-    tableError = "";
-    tableColumns = [];
-    try {
-      tableColumns = await invoke<M3TableColumn[]>("prototype_table_columns", {
-        tableName,
-      });
-    } catch (reason) {
-      tableError = String(reason);
-    } finally {
-      tableBusy = false;
-    }
-  }
-
-  async function forgetIonapi() {
-    ionBusy = true;
-    ionError = "";
-    try {
-      await invoke("prototype_forget_ionapi");
-      ionapi = null;
-      ionAuthReady = false;
-      ionConnection = null;
-      metadataFields = [];
-      metadataError = "";
-      programChoice = "CRS610MI";
-      customProgram = "";
-      transactionChoice = "LstByNumber";
-      customTransaction = "";
-      programs = [];
-      programError = "";
-      liveTransactions = null;
-      transactionError = "";
-      tables = [];
-      tableName = "";
-      tableColumns = [];
-      tableError = "";
-    } catch (reason) {
-      ionError = String(reason);
-    } finally {
-      ionBusy = false;
-    }
-  }
-
-  function fileName(path: string) {
-    return path.split(/[\\/]/).pop() || path;
-  }
-
-  function cell(value: unknown) {
-    if (value === null || value === undefined || value === "") return "—";
-    return String(value);
+  function targetFor(run: TargetRun): TargetSummary | undefined {
+    return targets.find((target) => target.id === run.target_id);
   }
 </script>
 
-<main>
+<svelte:head>
+  <title>M3 Migration Workbench</title>
+</svelte:head>
+
+<div class="shell">
   <header class="topbar">
-    <div>
-      <p class="eyebrow">OPTION B · VERTICAL SLICE</p>
-      <h1>M3 Data Cleanser</h1>
-      <p class="subtitle">Svelte → Tauri/Rust → Python adapter → Parquet → Polars</p>
+    <div class="brand">
+      <span class="mark">M3</span>
+      <div>
+        <strong>Migration Workbench</strong>
+        <small>Release 1 · Windows</small>
+      </div>
     </div>
-    <div class="actions">
-      <button class="secondary" onclick={() => run("inspect_sample")} disabled={busy}>
-        Load sample
-      </button>
-      <button class="primary" onclick={chooseCsv} disabled={busy}>
-        {busy ? "Inspecting…" : "Open CSV"}
-      </button>
+
+    <nav class="nav" aria-label="Workbench sections">
+      <button class:active={page === "project"} onclick={() => (page = "project")}>Project</button>
+      <button class:active={page === "reference"} onclick={() => (page = "reference")}>Reference</button>
+      <button class:active={page === "settings"} onclick={() => (page = "settings")}>Settings</button>
+    </nav>
+
+    <div class="context">
+      {#if project}
+        <span class="context-item"><small>Project</small><strong>{project.manifest.name}</strong></span>
+        <span class="context-item"><small>Tenant</small><strong>{project.manifest.tenant ? project.manifest.tenant.tenant : "Not connected"}</strong></span>
+        <button class="secondary" onclick={saveProject} disabled={busy}>Save</button>
+        <button class="ghost" onclick={closeProject} disabled={busy}>Close</button>
+      {:else}
+        <span class="status-pill">No project open</span>
+      {/if}
     </div>
   </header>
 
-  {#if import.meta.env.DEV}
-    <section class="connection-prototype ionapi-prototype" aria-label="Experimental ION API connection">
-      <div class="connection-copy">
-        <p class="eyebrow">EXPERIMENTAL · ION API</p>
-        <h2>Authorized App connection</h2>
-        <p>Choose an administrator-provided <code>.ionapi</code> file, finish SSO in the opened window, then test a read-only M3 MI call with a bearer token.</p>
-      </div>
-      <div class="connection-controls">
-        <div class="connection-actions">
-          <button class="primary" onclick={chooseIonapi} disabled={ionBusy}>
-            {ionapi ? "Change .ionapi file" : "Choose .ionapi file"}
-          </button>
-          {#if ionapi}
-            <button class="secondary" onclick={startIonapiAuth} disabled={ionBusy}>
-              {ionAuthReady ? "Reconnect with ION API" : "Connect with ION API"}
-            </button>
-            <button class="text-button" onclick={forgetIonapi} disabled={ionBusy}>Forget</button>
-          {/if}
-        </div>
-        {#if ionapi}
-          <div class="connection-result ionapi-summary">
-            <div><span>File</span><code>{ionapi.source_file}</code></div>
-            <div><span>Tenant</span><strong>{ionapi.tenant}</strong></div>
-            <div><span>SSO</span><strong>{ionAuthReady ? "Complete" : "Ready"}</strong></div>
-            <div><span>Saved</span><strong>{ionapi.remembered ? "Yes" : "No"}</strong></div>
-            <div><span>ION API</span><code>{ionapi.ion_api_base}</code></div>
-            <div><span>Redirect</span><code>{ionapi.redirect_uri}</code></div>
-          </div>
-          <div class="connection-actions">
-            <button class="secondary" onclick={testIonapiConnection} disabled={!ionAuthReady || ionBusy}>
-              {ionBusy ? "Testing…" : "Test ION API connection"}
-            </button>
-          </div>
-        {/if}
-        <p class="connection-note">The app remembers the selected file path and a dedicated SSO browser profile. The client secret stays in the original file; the bearer token remains memory-only. <strong>Forget</strong> clears the saved path and SSO profile.</p>
-      </div>
-      {#if ionError}
-        <div class="connection-error"><strong>ION API connection failed</strong><p>{ionError}</p></div>
-      {/if}
-      {#if ionConnection}
-        <div class="connection-result">
-          <div><span>Status</span><strong class="connected">Connected</strong></div>
-          <div><span>User</span><strong>{ionConnection.user_id ?? "—"}</strong></div>
-          <div><span>Company</span><strong>{ionConnection.company ?? "—"}</strong></div>
-          <div><span>Division</span><strong>{ionConnection.division ?? "—"}</strong></div>
-          <div><span>Environment</span><code>{ionConnection.environment}</code></div>
-          <div><span>Probe</span><code>MNS150MI/GetUserData</code></div>
-        </div>
-      {/if}
-    </section>
+  {#if error}
+    <div class="banner error"><strong>Something went wrong</strong><span>{error}</span></div>
+  {/if}
+  {#if notice}
+    <div class="banner notice">{notice}</div>
+  {/if}
 
-    <section class="metadata-browser" aria-label="M3 MI transaction metadata">
-      <div class="metadata-heading">
-        <div>
-          <p class="eyebrow">M3 METADATA</p>
-          <h2>MI transaction metadata</h2>
-          <p>Search for an MI program and transaction, then load its field contract from <code>MRS001MI/LstAdtFieldInf</code>. Program and transaction suggestions cover the current targets; you can type any valid MI pair.</p>
-        </div>
-      </div>
+  <main class="body">
+    {#if page === "project"}
+      {#if project}
+        <section class="project-head">
+          <div class="project-title">
+            <p class="eyebrow">PROJECT</p>
+            <h1>{project.manifest.name}</h1>
+            <p class="path" title={project.folder}>{project.folder}</p>
+          </div>
+          <div class="project-stats">
+            <div><strong>{runs.length}</strong><span>targets</span></div>
+            <div><strong>{runs.filter((run) => run.status === "approved").length}</strong><span>approved</span></div>
+            <div><strong>{project.manifest.tenant ? "Bound" : "Unbound"}</strong><span>tenant</span></div>
+          </div>
+        </section>
 
-      {#if !ionAuthReady}
-        <p class="metadata-empty">Connect with ION API first to load MI transaction metadata.</p>
-      {:else}
-        <div class="field-panel metadata-primary">
-          <div class="metadata-form">
-            <label>MI program
-              <select value={programChoice} onchange={selectProgram} disabled={metadataBusy || programBusy}>
-                {#each programOptions as program}<option value={program}>{program}</option>{/each}
-                <option value="__custom__">Other MI program…</option>
+        <div class="meta-grid">
+          <div><span>Manifest</span><code>{project.manifest_path}</code></div>
+          <div><span>Evidence folder</span><code>{project.evidence_dir}</code></div>
+          <div><span>Created</span><strong>{formatTimestamp(project.manifest.created_at)}</strong></div>
+          <div><span>Updated</span><strong>{formatTimestamp(project.manifest.updated_at)}</strong></div>
+        </div>
+
+        <section class="section">
+          <div class="section-head">
+            <div>
+              <h2>Target runs</h2>
+              <p>One source per target. Add a CSV or XLSX, review the raw profile, and page the values before cleansing.</p>
+            </div>
+            <div class="add-target">
+              <select bind:value={selectedTarget} disabled={availableTargets.length === 0 || busy}>
+                {#if availableTargets.length === 0}
+                  <option value="">All six targets added</option>
+                {/if}
+                {#each availableTargets as target}
+                  <option value={target.id}>{target.label}</option>
+                {/each}
               </select>
-            </label>
-            {#if programChoice === "__custom__"}
-              <label>Custom program
-                <input bind:value={customProgram} placeholder="e.g. OIS100MI" disabled={metadataBusy} />
-              </label>
-            {/if}
-            <label>Transaction
-              {#if programChoice === "__custom__"}
-                <input bind:value={customTransaction} placeholder="e.g. LstOrderHead" disabled={metadataBusy || transactionBusy} />
-              {:else}
-                <select value={transactionChoice} onchange={selectTransaction} disabled={metadataBusy || transactionBusy}>
-                  {#each transactionSuggestions as transaction}<option value={transaction}>{transaction}</option>{/each}
-                  <option value="__custom__">Other transaction…</option>
-                </select>
-              {/if}
-            </label>
-            {#if programChoice !== "__custom__" && transactionChoice === "__custom__"}
-              <label>Custom transaction
-                <input bind:value={customTransaction} placeholder="e.g. LstByNumber" disabled={metadataBusy} />
-              </label>
-            {/if}
-            <label>Field set
-              <select bind:value={metadataTransactionType} disabled={metadataBusy}>
-                <option value="O">Output</option>
-                <option value="I">Input</option>
-              </select>
-            </label>
-            <button class="primary" onclick={loadTransactionMetadata} disabled={metadataBusy || transactionBusy || !effectiveProgram || !effectiveTransaction}>
-              {metadataBusy ? "Loading…" : "Load field metadata"}
-            </button>
+              <button class="primary" onclick={addTarget} disabled={!selectedTarget || busy}>
+                Add target
+              </button>
+            </div>
           </div>
 
-          <p class="metadata-suggestions">
-            {programs.length > 0
-              ? `${programs.length} API/MVX programs loaded.`
-              : "Using the built-in program list until the API/MVX catalog is loaded."}
-            {#if ionAuthReady}
-              <button class="inline-action" onclick={() => loadProgramCatalog(true)} disabled={programBusy}>
-                {programBusy ? "Refreshing…" : "Refresh programs"}
-              </button>
-            {/if}
-          </p>
-          <p class="metadata-suggestions">
-            {liveTransactions?.program === programChoice
-              ? `${liveTransactions.items.length} transactions cached for ${programChoice}.`
-              : transactionBusy
-                ? "Loading transactions from MRS001MI/LstTransactions…"
-                : "Using the built-in transaction list until MRS001MI/LstTransactions is loaded."}
-            {#if ionAuthReady && programChoice !== "__custom__"}
-              <button class="inline-action" onclick={() => loadProgramTransactions(true)} disabled={transactionBusy}>
-                Refresh transactions
-              </button>
-            {/if}
-          </p>
-          {#if programError}
-            <p class="program-error">{programError}</p>
-          {/if}
-          {#if transactionError}
-            <p class="program-error">{transactionError}</p>
-          {/if}
-
-          {#if metadataError}
-            <div class="connection-error"><strong>Metadata lookup failed</strong><p>{metadataError}</p></div>
-          {/if}
-
-          {#if metadataFields.length > 0}
-            <div class="metadata-field-table">
-              <div class="field-table-title"><strong>{metadataFields.length}</strong> fields from <code>{effectiveProgram}/{effectiveTransaction}</code> ({metadataTransactionType === "I" ? "input" : "output"})</div>
-              <div class="table-wrap">
-                <table>
-                  <thead><tr><th>Field</th><th>Type</th><th>Length</th><th>Description</th></tr></thead>
-                  <tbody>
-                    {#each metadataFields as field}
-                      <tr>
-                        <td><code>{field.name}</code></td>
-                        <td>{field.data_type ?? "—"}</td>
-                        <td>{field.length ?? "—"}</td>
-                        <td>{field.description ?? "—"}</td>
-                      </tr>
-                    {/each}
-                  </tbody>
-                </table>
-              </div>
+          {#if runs.length === 0}
+            <div class="empty">
+              <strong>No targets yet.</strong>
+              <p>Add the first curated target above. The project manifest and evidence folder are already created.</p>
             </div>
           {:else}
-            <p class="metadata-empty">Choose or enter a program and transaction, then load its field metadata.</p>
+            <div class="target-grid">
+              {#each runs as run, index}
+                {@const summary = targetFor(run)}
+                <article class="target-card">
+                  <header>
+                    <span class="order">{String(index + 1).padStart(2, "0")}</span>
+                    <span class="status {run.status}">{statusLabel(run.status)}</span>
+                  </header>
+                  <h3>{run.label}</h3>
+                  <p>{summary?.entity ?? run.target_id}</p>
+                  <div class="target-meta">
+                    <span>{summary?.mi_program ?? "—"}</span>
+                    <span>{summary?.transaction ?? "—"}</span>
+                  </div>
+                  <div class="target-facts">
+                    <span>{summary?.field_count ?? 0} fields</span>
+                    <span>{summary?.required_count ?? 0} required</span>
+                  </div>
+                  <div class="target-foot">
+                    <span>Division: {run.division ?? "Unassigned"}</span>
+                    <span class:source-warn={sourceState(run) && sourceState(run)?.state !== "ok"}>
+                      Source: {sourceLabel(run)}
+                    </span>
+                  </div>
+                  {#if run.source}
+                    <button class="target-open action" onclick={() => openSource(run)} disabled={busy}>
+                      {sourceState(run)?.state === "ok" || !sourceState(run) ? "Open source" : "Review source"}
+                    </button>
+                  {:else}
+                    <button class="target-open action" onclick={() => addSource(run)} disabled={busy}>Add source</button>
+                  {/if}
+                </article>
+              {/each}
+            </div>
           {/if}
-        </div>
-
-      {/if}
-    </section>
-
-    <section class="metadata-browser table-browser" aria-label="M3 table metadata">
-      <div class="metadata-heading">
-        <div>
-          <p class="eyebrow">M3 TABLE METADATA</p>
-          <h2>Browse table structure</h2>
-          <p>Only <strong>Category = MF</strong> and <strong>Component = MVX</strong> tables are cached. The table catalog is stored locally by tenant and metadata version. Columns are loaded per table from MDP and cached in their natural order for offline use.</p>
-        </div>
-      </div>
-
-      {#if !ionapi}
-        <p class="metadata-empty">Choose an .ionapi file first. Once a catalog has been cached, it can be browsed offline.</p>
+        </section>
       {:else}
-        <div class="table-toolbar">
-          <button class="secondary" onclick={() => loadTableCatalog(false)} disabled={tableBusy || tables.length > 0}>
-            {tables.length > 0 ? "Table catalog loaded" : tableBusy ? "Loading tables…" : "Load table catalog"}
-          </button>
-          {#if tables.length > 0}
-            <button class="text-button" onclick={() => loadTableCatalog(true)} disabled={tableBusy}>Refresh cache</button>
-          {/if}
-          <span class="metadata-count">{tables.length} tables</span>
-        </div>
-
-        {#if tableError}
-          <div class="connection-error"><strong>Table metadata failed</strong><p>{tableError}</p></div>
-        {/if}
-
-        <div class="metadata-form table-form">
-          <label>M3 table
-            <input list="m3-table-options" bind:value={tableName} placeholder="OCUSMA" disabled={tableBusy || tables.length === 0} />
-            <datalist id="m3-table-options">
-              {#each tables as table}<option value={table.table_name}>{table.description ?? ""}</option>{/each}
-            </datalist>
-          </label>
-          <button class="primary" onclick={loadTableColumns} disabled={tableBusy || !tableName.trim()}>
-            {tableBusy ? "Loading…" : "Load table columns"}
-          </button>
-        </div>
-
-        {#if tables.length === 0}
-          <p class="metadata-suggestions">The table catalog loads once. Columns are downloaded only when a table is opened, then cached for offline use.</p>
-        {/if}
-
-        {#if tableColumns.length > 0}
-          <div class="metadata-field-table">
-            <div class="field-table-title"><strong>{tableColumns.length}</strong> columns in <code>{tableName}</code></div>
-            <div class="table-wrap">
-              <table>
-                <thead><tr><th>Key</th><th>Column</th><th>Type</th><th>Length</th><th>Dec</th><th>Description</th></tr></thead>
-                <tbody>
-                  {#each tableColumns as column}
-                    <tr>
-                      <td>{column.key_count ?? "—"}</td>
-                      <td><code>{column.name}</code></td>
-                      <td>{column.data_type ?? "—"}</td>
-                      <td>{column.length ?? "—"}</td>
-                      <td>{column.decimals ?? "—"}</td>
-                      <td>{column.description ?? "—"}</td>
-                    </tr>
-                  {/each}
-                </tbody>
-              </table>
+        <section class="welcome">
+          <div class="welcome-copy">
+            <p class="eyebrow">MIGRATION PROJECT</p>
+            <h1>Build a governed M3 migration package.</h1>
+            <p>Create a project, add the curated targets, and keep the source, mapping, validation, approval, and upload evidence together.</p>
+            <div class="welcome-points">
+              <span>Project manifest</span>
+              <span>Target runs</span>
+              <span>Evidence folder</span>
             </div>
           </div>
-        {:else if tables.length > 0}
-          <p class="metadata-empty">Choose a table and load its columns.</p>
+          <div class="create-card">
+            <label for="project-name">Project name</label>
+            <input id="project-name" bind:value={projectName} placeholder="Nordic rollout" />
+            <div class="create-actions">
+              <button class="primary" onclick={createProject} disabled={busy || !tauri}>Create project</button>
+              <button class="secondary" onclick={() => openProject()} disabled={busy || !tauri}>Open existing</button>
+            </div>
+            <p>Source files stay where they are. The project stores references, hashes, plans, and evidence.</p>
+          </div>
+        </section>
+
+        {#if recent.length > 0}
+          <section class="section">
+            <div class="section-head">
+              <div><h2>Recent projects</h2></div>
+              <span class="count">{recent.length}</span>
+            </div>
+            <div class="recent-list">
+              {#each recent as entry}
+                <button class="recent-row" onclick={() => openProject(entry.folder)} disabled={busy}>
+                  <span class="recent-icon">M3</span>
+                  <span class="recent-copy">
+                    <strong>{entry.name}</strong>
+                    <small>{entry.folder}</small>
+                  </span>
+                  <span class="recent-time">{formatTimestamp(entry.opened_at)}</span>
+                  <span class="chevron">→</span>
+                </button>
+              {/each}
+            </div>
+          </section>
         {/if}
       {/if}
-    </section>
-  {/if}
-
-  <section class="pipeline" aria-label="Processing pipeline">
-    <div><span>1</span> Python reads CSV</div>
-    <i>→</i>
-    <div><span>2</span> Canonical Parquet</div>
-    <i>→</i>
-    <div><span>3</span> Polars validates</div>
-    <i>→</i>
-    <div><span>4</span> Svelte previews</div>
-  </section>
-
-  {#if error}
-    <section class="error">
-      <strong>Inspection failed</strong>
-      <p>{error}</p>
-    </section>
-  {/if}
-
-  {#if inspection}
-    <section class="summary">
-      <div><span>Rows</span><strong>{inspection.row_count.toLocaleString()}</strong></div>
-      <div><span>Columns</span><strong>{inspection.columns.length}</strong></div>
-      <div class="bad"><span>Issues</span><strong>{inspection.issues.length}</strong></div>
-      <div><span>Rust inspection</span><strong>{inspection.elapsed_ms} ms</strong></div>
-    </section>
-
-    <section class="file-strip">
-      <div><span>Source</span><code>{fileName(inspection.source_path)}</code></div>
-      <div><span>Parquet</span><code>{fileName(inspection.table_path)}</code></div>
-    </section>
-
-    <section class="workspace">
-      <div class="tabs">
-        <button class:active={activeView === "preview"} onclick={() => (activeView = "preview")}>
-          Preview <span>{Math.min(inspection.row_count, 100)}</span>
-        </button>
-        <button class:active={activeView === "issues"} onclick={() => (activeView = "issues")}>
-          Issues <span>{inspection.issues.length}</span>
-        </button>
+    {:else if page === "reference"}
+      <section class="surface-head">
+        <p class="eyebrow">REFERENCE</p>
+        <h1>Read-only reference</h1>
+        <p>Metadata and record lookup live here. Configuration and credentials stay in Settings.</p>
+      </section>
+      <div class="surface-grid">
+        {#each referenceCards as card}
+          <article class="surface-card">
+            <div class="surface-card-head">
+              <span class="surface-icon">{card.code}</span>
+              <span class="planned">{card.slice}</span>
+            </div>
+            <h2>{card.title}</h2>
+            <p>{card.body}</p>
+          </article>
+        {/each}
       </div>
+    {:else}
+      <section class="surface-head">
+        <p class="eyebrow">SETTINGS</p>
+        <h1>Workbench settings</h1>
+        <p>The tenant connection is app-level configuration, not a migration step. It is bound to a project’s tenant and company.</p>
+      </section>
+      <div class="settings-grid">
+        <article class="settings-card">
+          <div class="settings-head"><h2>Tenant connection</h2><span class="planned">Slice 6</span></div>
+          <p>The release path uses an administrator-provided backend-service <code>.ionapi</code>. Tenant, company, default division, metadata refresh, and cache controls will live here.</p>
+          {#if import.meta.env.DEV}
+            <a class="text-link" href="/prototype/connection">Open the development SSO prototype →</a>
+          {/if}
+        </article>
+        <article class="settings-card">
+          <div class="settings-head"><h2>Metadata cache</h2><span class="planned">Slice 6</span></div>
+          <p>Tenant/company-scoped snapshots will be kept for offline preparation and cleared explicitly. Approval will require a snapshot.</p>
+        </article>
+        <article class="settings-card">
+          <div class="settings-head"><h2>Diagnostics</h2><span class="planned">Slice 10</span></div>
+          <p>Metadata-only logs and an opt-in, redacted support bundle. No secrets, tokens, request bodies, or row data.</p>
+        </article>
+        <article class="settings-card">
+          <div class="settings-head"><h2>About</h2><span class="version">0.1.0</span></div>
+          <p><strong>M3 Migration Workbench</strong> is the Tauri product direction. The legacy Python application remains the parity reference oracle.</p>
+        </article>
+      </div>
+    {/if}
+  </main>
 
-      {#if activeView === "preview"}
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                {#each inspection.columns as column}
-                  <th title={column.dtype}>{column.name}<small>{column.dtype}</small></th>
-                {/each}
-              </tr>
-            </thead>
-            <tbody>
-              {#each inspection.preview as row}
-                <tr>
-                  {#each inspection.columns as column}
-                    <td>{cell(row[column.name])}</td>
-                  {/each}
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </div>
-      {:else}
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Severity</th><th>Kind</th><th>Row</th><th>Field</th><th>Message</th></tr></thead>
-            <tbody>
-              {#each inspection.issues as issue}
-                <tr>
-                  <td><span class="severity {issue.severity}">{issue.severity}</span></td>
-                  <td><code>{issue.kind}</code></td>
-                  <td>{issue.row ?? "—"}</td>
-                  <td><code>{issue.field}</code></td>
-                  <td>{issue.message}</td>
-                </tr>
-              {:else}
-                <tr><td colspan="5" class="empty">No issues found.</td></tr>
-              {/each}
-            </tbody>
-          </table>
-        </div>
-      {/if}
-    </section>
-  {:else}
-    <section class="empty-state">
-      <div class="glyph">CSV</div>
-      <h2>Prove the seam</h2>
-      <p>Open a CSV or load the sample. The file is converted by Python, validated by Rust, and only the first 100 rows cross into the webview.</p>
-    </section>
+  {#if selectedRun}
+    <SourcePanel
+      run={selectedRun}
+      target={targetFor(selectedRun)}
+      status={sourceState(selectedRun)}
+      onclose={() => (selectedRunId = "")}
+      onproject={(snapshot) => {
+        project = snapshot;
+        void checkSources();
+      }}
+      onnotice={(message) => (notice = message)}
+    />
   {/if}
-</main>
+</div>
 
 <style>
-  :root {
-    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  :global(body) {
+    margin: 0;
+    background: #f3f6fb;
     color: #172033;
-    background: #f4f6fa;
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     font-synthesis: none;
     text-rendering: optimizeLegibility;
   }
-  * { box-sizing: border-box; }
-  :global(body) { margin: 0; }
-  main { max-width: 1440px; margin: 0 auto; padding: 28px 32px 48px; }
-  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: 22px; }
-  .eyebrow { margin: 0 0 6px; color: #2563eb; font-size: 11px; font-weight: 750; letter-spacing: .14em; }
-  h1 { margin: 0; font-size: 30px; letter-spacing: -.03em; }
-  .subtitle { margin: 7px 0 0; color: #64748b; font-size: 13px; }
-  .actions { display: flex; gap: 10px; }
-  button { border: 0; border-radius: 9px; padding: 10px 16px; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; transition: .15s ease; }
-  button:disabled { opacity: .55; cursor: wait; }
-  .primary { color: white; background: #2563eb; box-shadow: 0 5px 14px #2563eb25; }
-  .primary:hover:not(:disabled) { background: #1d4ed8; transform: translateY(-1px); }
-  .secondary { color: #334155; background: white; border: 1px solid #dbe2ec; }
-  .secondary:hover:not(:disabled) { border-color: #94a3b8; }
-  .connection-prototype { display: grid; grid-template-columns: minmax(240px, .8fr) minmax(420px, 1.2fr); gap: 20px 28px; margin-bottom: 18px; padding: 20px; border: 1px solid #c7d2fe; border-radius: 14px; background: linear-gradient(135deg, #eef2ff, #fff 65%); box-shadow: 0 8px 24px #4338ca0a; }
-  .ionapi-prototype { border-color: #6ee7b7; background: linear-gradient(135deg, #ecfdf5, #fff 65%); box-shadow: 0 8px 24px #0478570a; }
-  .ionapi-summary { margin-top: 12px; }
-  .connection-copy h2 { margin: 0 0 8px; color: #1e1b4b; font-size: 20px; letter-spacing: -.02em; }
-  .connection-copy > p:last-child { max-width: 520px; margin: 0; color: #475569; font-size: 12px; line-height: 1.65; }
-  .connection-actions { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
-  .text-button { padding: 6px 0; color: #64748b; background: transparent; }
-  .text-button:hover:not(:disabled) { color: #dc2626; }
-  .connection-note { margin: 10px 0 0; color: #64748b; font-size: 11px; line-height: 1.55; }
-  .connection-error { grid-column: 1 / -1; padding: 12px 14px; border: 1px solid #fecaca; border-radius: 10px; color: #991b1b; background: #fef2f2; font-size: 12px; }
-  .connection-error p { margin: 4px 0 0; white-space: pre-wrap; }
-  .connection-result { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-  .connection-result > div { min-width: 0; padding: 10px 12px; border: 1px solid #e0e7ff; border-radius: 9px; background: #ffffffc9; }
-  .connection-result span { display: block; margin-bottom: 4px; color: #64748b; font-size: 9px; font-weight: 750; text-transform: uppercase; letter-spacing: .08em; }
-  .connection-result strong { color: #312e81; font-size: 13px; }
-  .connection-result strong.connected { color: #047857; }
-  .connection-result code { display: block; overflow: hidden; color: #3730a3; text-overflow: ellipsis; white-space: nowrap; }
-  .metadata-browser { margin-bottom: 18px; padding: 20px; border: 1px solid #dbe4f0; border-radius: 14px; background: #fff; box-shadow: 0 8px 24px #0f172a08; }
-  .metadata-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
-  .metadata-heading h2 { margin: 0 0 7px; color: #172033; font-size: 20px; letter-spacing: -.02em; }
-  .metadata-heading p:last-child { max-width: 760px; margin: 0; color: #64748b; font-size: 12px; line-height: 1.6; }
-  .metadata-count { margin-left: auto; color: #94a3b8; font-size: 11px; white-space: nowrap; }
-  .metadata-primary { margin-top: 16px; }
-  .metadata-suggestions { margin: 8px 0 0; color: #94a3b8; font-size: 10px; }
-  .inline-action { margin-left: 8px; padding: 0; color: #2563eb; background: transparent; font-size: 10px; text-decoration: underline; }
-  .program-error { margin: 4px 0 0; color: #b45309; font-size: 10px; }
-  .table-toolbar { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
-  .field-panel { min-width: 0; padding: 14px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fbfdff; }
-  .metadata-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 9px; }
-  .metadata-form label { display: flex; flex: 1 1 150px; flex-direction: column; max-width: 240px; gap: 5px; color: #475569; font-size: 10px; font-weight: 750; letter-spacing: .06em; text-transform: uppercase; }
-  .metadata-form input, .metadata-form select { min-width: 0; width: 100%; border: 1px solid #cbd5e1; border-radius: 8px; padding: 9px 10px; color: #172033; background: #fff; font: inherit; font-size: 12px; letter-spacing: 0; text-transform: none; }
-  .metadata-form .primary { flex: 0 0 auto; white-space: nowrap; }
-  .table-form { margin-top: 10px; }
-  .table-form label { flex-basis: 360px; max-width: 420px; }
-  .metadata-field-table { margin-top: 12px; }
-  .field-table-title { margin-bottom: 7px; color: #475569; font-size: 11px; }
-  .field-table-title strong { color: #1e293b; }
-  .metadata-field-table .table-wrap { max-height: 300px; border: 1px solid #e2e8f0; border-radius: 8px; }
-  .metadata-field-table td { white-space: normal; }
-  .metadata-empty { margin: 0; padding: 24px 12px; color: #94a3b8; font-size: 12px; text-align: center; }
-  .pipeline { display: flex; align-items: center; gap: 12px; padding: 13px 16px; margin-bottom: 18px; border: 1px solid #e0e6ef; border-radius: 12px; background: #fff; color: #475569; font-size: 12px; }
-  .pipeline div { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
-  .pipeline span { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: #1d4ed8; background: #eff6ff; font-size: 10px; font-weight: 800; }
-  .pipeline i { color: #cbd5e1; font-style: normal; }
-  .error { margin-bottom: 18px; padding: 14px 16px; border: 1px solid #fecaca; border-radius: 10px; color: #991b1b; background: #fef2f2; font-size: 13px; }
-  .error p { margin: 5px 0 0; white-space: pre-wrap; }
-  .summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 12px; }
-  .summary > div { padding: 14px 16px; border: 1px solid #e0e6ef; border-radius: 11px; background: #fff; }
-  .summary span { display: block; margin-bottom: 5px; color: #64748b; font-size: 11px; text-transform: uppercase; letter-spacing: .07em; }
-  .summary strong { font-size: 23px; letter-spacing: -.02em; }
-  .summary .bad strong { color: #dc2626; }
-  .file-strip { display: flex; gap: 22px; margin-bottom: 16px; padding: 0 4px; color: #64748b; font-size: 11px; }
-  .file-strip div { display: flex; gap: 7px; min-width: 0; }
-  .file-strip code { overflow: hidden; color: #334155; text-overflow: ellipsis; white-space: nowrap; }
-  .workspace { overflow: hidden; border: 1px solid #dde4ee; border-radius: 12px; background: #fff; box-shadow: 0 8px 24px #0f172a08; }
-  .tabs { display: flex; gap: 4px; padding: 8px 10px 0; border-bottom: 1px solid #e5eaf1; background: #fafbfc; }
-  .tabs button { display: flex; align-items: center; gap: 8px; padding: 10px 13px; border-radius: 8px 8px 0 0; color: #64748b; background: transparent; }
-  .tabs button.active { color: #1d4ed8; background: #fff; box-shadow: inset 0 2px #2563eb; }
-  .tabs span { min-width: 20px; padding: 1px 6px; border-radius: 999px; color: #475569; background: #eef2f7; font-size: 10px; text-align: center; }
-  .table-wrap { overflow: auto; max-height: 470px; }
-  table { width: 100%; border-collapse: collapse; font-size: 12px; }
-  th { position: sticky; top: 0; z-index: 1; padding: 10px 12px; color: #475569; background: #f8fafc; border-bottom: 1px solid #e2e8f0; text-align: left; white-space: nowrap; }
-  th small { display: block; margin-top: 2px; color: #94a3b8; font-size: 9px; font-weight: 500; }
-  td { padding: 9px 12px; border-bottom: 1px solid #f1f5f9; color: #334155; white-space: nowrap; }
-  tbody tr:hover td { background: #f8fbff; }
-  code { font-family: "Cascadia Code", ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; }
-  .severity { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; text-transform: uppercase; }
-  .severity.error { color: #b91c1c; background: #fee2e2; }
-  .severity.warn { color: #a16207; background: #fef3c7; }
-  .empty { padding: 42px; color: #94a3b8; text-align: center; }
-  .empty-state { display: grid; place-items: center; min-height: 350px; padding: 40px; border: 1px dashed #cbd5e1; border-radius: 14px; color: #64748b; background: #ffffff80; text-align: center; }
-  .empty-state .glyph { display: grid; place-items: center; width: 62px; height: 62px; margin-bottom: 14px; border-radius: 16px; color: #2563eb; background: #eff6ff; font-size: 13px; font-weight: 800; letter-spacing: .08em; }
-  .empty-state h2 { margin: 0 0 8px; color: #1e293b; font-size: 21px; }
-  .empty-state p { max-width: 520px; margin: 0; font-size: 13px; line-height: 1.65; }
-  @media (max-width: 820px) {
-    main { padding: 20px 16px 36px; }
-    .topbar { align-items: flex-start; flex-direction: column; }
-    .connection-prototype { grid-template-columns: 1fr; }
-    .connection-result { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .metadata-heading { flex-direction: column; }
-    .metadata-count { margin-left: 0; }
-    .metadata-form label { flex-basis: 100%; max-width: none; }
-    .metadata-form .primary { width: 100%; }
-    .table-toolbar { align-items: flex-start; flex-direction: column; }
-    .pipeline { align-items: flex-start; flex-direction: column; }
-    .pipeline i { display: none; }
-    .summary { grid-template-columns: repeat(2, 1fr); }
-    .file-strip { flex-direction: column; gap: 5px; }
+  * {
+    box-sizing: border-box;
+  }
+  button,
+  input,
+  select {
+    font: inherit;
+  }
+  button {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: default;
+    opacity: 0.55;
+  }
+  .shell {
+    min-height: 100vh;
+    overflow-x: hidden;
+    background: #f3f6fb;
+  }
+  .topbar {
+    display: flex;
+    align-items: center;
+    gap: 26px;
+    min-height: 64px;
+    padding: 0 26px;
+    border-bottom: 1px solid #dce4ef;
+    background: #fff;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 210px;
+  }
+  .mark {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    color: #fff;
+    background: linear-gradient(135deg, #2563eb, #1e40af);
+    box-shadow: 0 4px 10px rgba(37, 99, 235, 0.24);
+    font-size: 11px;
+    font-weight: 850;
+  }
+  .brand strong,
+  .brand small {
+    display: block;
+  }
+  .brand strong {
+    font-size: 13px;
+    letter-spacing: -0.01em;
+  }
+  .brand small {
+    margin-top: 2px;
+    color: #64748b;
+    font-size: 9px;
+  }
+  .nav {
+    display: flex;
+    align-self: stretch;
+    gap: 2px;
+  }
+  .nav button {
+    padding: 0 13px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    color: #64748b;
+    background: transparent;
+    font-size: 11px;
+    font-weight: 650;
+  }
+  .nav button:hover {
+    color: #172033;
+    background: #f8fafc;
+  }
+  .nav button.active {
+    border-bottom-color: #2563eb;
+    color: #1d4ed8;
+  }
+  .context {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-left: auto;
+  }
+  .context-item small,
+  .context-item strong {
+    display: block;
+  }
+  .context-item small {
+    color: #94a3b8;
+    font-size: 8px;
+    font-weight: 750;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  .context-item strong {
+    max-width: 180px;
+    overflow: hidden;
+    margin-top: 1px;
+    font-size: 10px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .status-pill,
+  .planned {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 7px;
+    border-radius: 999px;
+    color: #64748b;
+    background: #f1f5f9;
+    font-size: 8.5px;
+    font-weight: 650;
+    white-space: nowrap;
+  }
+  .secondary,
+  .ghost,
+  .primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    padding: 8px 12px;
+    font-size: 11px;
+    font-weight: 650;
+    line-height: 1;
+    white-space: nowrap;
+  }
+  .primary {
+    border: 1px solid #2563eb;
+    color: #fff;
+    background: #2563eb;
+    box-shadow: 0 5px 14px rgba(37, 99, 235, 0.18);
+  }
+  .primary:hover:not(:disabled) {
+    background: #1d4ed8;
+  }
+  .secondary {
+    border: 1px solid #dce4ef;
+    color: #334155;
+    background: #fff;
+  }
+  .secondary:hover:not(:disabled) {
+    border-color: #94a3b8;
+  }
+  .ghost {
+    border: 1px solid transparent;
+    color: #64748b;
+    background: transparent;
+  }
+  .ghost:hover:not(:disabled) {
+    color: #172033;
+    background: #f1f5f9;
+  }
+  .banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    max-width: 1268px;
+    margin: 16px auto 0;
+    padding: 10px 13px;
+    border-radius: 9px;
+    font-size: 11px;
+    line-height: 1.45;
+  }
+  .banner.error {
+    border: 1px solid #fecaca;
+    color: #991b1b;
+    background: #fef2f2;
+  }
+  .banner.error span {
+    white-space: pre-wrap;
+  }
+  .banner.notice {
+    border: 1px solid #a7f3d0;
+    color: #065f46;
+    background: #ecfdf5;
+  }
+  .body {
+    width: 100%;
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: 28px 32px 60px;
+  }
+  .eyebrow {
+    margin: 0 0 6px;
+    color: #2563eb;
+    font-size: 9px;
+    font-weight: 850;
+    letter-spacing: 0.13em;
+    text-transform: uppercase;
+  }
+  h1,
+  h2,
+  h3,
+  p {
+    margin-top: 0;
+  }
+  h1 {
+    margin-bottom: 6px;
+    font-size: 28px;
+    letter-spacing: -0.035em;
+  }
+  h2 {
+    margin-bottom: 4px;
+    font-size: 17px;
+    letter-spacing: -0.02em;
+  }
+  h3 {
+    margin-bottom: 5px;
+    font-size: 14px;
+    letter-spacing: -0.015em;
+  }
+  .welcome {
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(320px, 0.9fr);
+    gap: 28px;
+    align-items: center;
+    padding: 36px;
+    border: 1px solid #dce4ef;
+    border-radius: 16px;
+    background: #fff;
+    box-shadow: 0 10px 30px rgba(15, 23, 42, 0.04);
+  }
+  .welcome-copy > p:last-of-type {
+    max-width: 610px;
+    margin-bottom: 18px;
+    color: #64748b;
+    font-size: 13px;
+    line-height: 1.65;
+  }
+  .welcome-points {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .welcome-points span {
+    padding: 4px 7px;
+    border-radius: 999px;
+    color: #475569;
+    background: #f1f5f9;
+    font-size: 9px;
+    font-weight: 650;
+  }
+  .create-card {
+    padding: 20px;
+    border: 1px solid #dbeafe;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #f8fbff, #fff 70%);
+  }
+  .create-card label {
+    display: block;
+    margin-bottom: 5px;
+    color: #64748b;
+    font-size: 8.5px;
+    font-weight: 800;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+  }
+  .create-card input,
+  .add-target select {
+    width: 100%;
+    padding: 9px 10px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    color: #172033;
+    background: #fff;
+    font-size: 12px;
+  }
+  .create-card input:focus,
+  .add-target select:focus {
+    outline: 3px solid rgba(37, 99, 235, 0.12);
+    border-color: #93c5fd;
+  }
+  .create-actions {
+    display: flex;
+    gap: 7px;
+    margin-top: 10px;
+  }
+  .create-card > p:last-child {
+    margin: 12px 0 0;
+    color: #94a3b8;
+    font-size: 9px;
+    line-height: 1.5;
+  }
+  .section {
+    margin-top: 24px;
+  }
+  .section-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 18px;
+    margin-bottom: 12px;
+  }
+  .section-head p {
+    margin: 0;
+    color: #64748b;
+    font-size: 10px;
+  }
+  .count {
+    color: #94a3b8;
+    font-size: 10px;
+  }
+  .recent-list {
+    overflow: hidden;
+    border: 1px solid #dce4ef;
+    border-radius: 11px;
+    background: #fff;
+  }
+  .recent-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 11px 13px;
+    border: 0;
+    border-top: 1px solid #eaf0f7;
+    color: #172033;
+    background: #fff;
+    text-align: left;
+  }
+  .recent-row:first-child {
+    border-top: 0;
+  }
+  .recent-row:hover:not(:disabled) {
+    background: #f8fbff;
+  }
+  .recent-icon {
+    display: grid;
+    place-items: center;
+    flex: 0 0 auto;
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    color: #1d4ed8;
+    background: #e8f0ff;
+    font-size: 8px;
+    font-weight: 850;
+  }
+  .recent-copy {
+    min-width: 0;
+    flex: 1;
+  }
+  .recent-copy strong,
+  .recent-copy small {
+    display: block;
+  }
+  .recent-copy strong {
+    font-size: 10.5px;
+    font-weight: 700;
+  }
+  .recent-copy small {
+    overflow: hidden;
+    margin-top: 2px;
+    color: #94a3b8;
+    font-size: 8.5px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .recent-time {
+    color: #94a3b8;
+    font-size: 8.5px;
+    white-space: nowrap;
+  }
+  .chevron {
+    color: #cbd5e1;
+    font-size: 12px;
+  }
+  .project-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 18px 24px;
+    padding-bottom: 18px;
+    border-bottom: 1px solid #dce4ef;
+  }
+  .path {
+    max-width: 660px;
+    overflow: hidden;
+    margin: 0;
+    color: #94a3b8;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 9.5px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .project-stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .project-stats div {
+    min-width: 72px;
+    padding: 8px 10px;
+    border: 1px solid #dce4ef;
+    border-radius: 9px;
+    background: #fff;
+  }
+  .project-stats strong,
+  .project-stats span {
+    display: block;
+  }
+  .project-stats strong {
+    font-size: 16px;
+    letter-spacing: -0.02em;
+  }
+  .project-stats span {
+    margin-top: 2px;
+    color: #94a3b8;
+    font-size: 8px;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+  .meta-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .meta-grid > div {
+    min-width: 0;
+    padding: 9px 11px;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    background: #fff;
+  }
+  .meta-grid span,
+  .meta-grid strong,
+  .meta-grid code {
+    display: block;
+  }
+  .meta-grid span {
+    margin-bottom: 3px;
+    color: #94a3b8;
+    font-size: 8px;
+    font-weight: 800;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+  }
+  .meta-grid strong {
+    font-size: 10px;
+  }
+  .meta-grid code {
+    overflow: hidden;
+    color: #475569;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 9px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .add-target {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .add-target select {
+    min-width: 190px;
+    padding: 7px 9px;
+    font-size: 10px;
+  }
+  .target-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .target-card {
+    display: flex;
+    flex-direction: column;
+    min-height: 190px;
+    padding: 13px;
+    border: 1px solid #dce4ef;
+    border-radius: 11px;
+    background: #fff;
+    box-shadow: 0 3px 10px rgba(15, 23, 42, 0.03);
+  }
+  .target-card header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .order {
+    color: #94a3b8;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 8px;
+  }
+  .status {
+    padding: 3px 6px;
+    border-radius: 999px;
+    color: #64748b;
+    background: #f1f5f9;
+    font-size: 7.5px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .status.approved {
+    color: #047857;
+    background: #d1fae5;
+  }
+  .status.validated {
+    color: #1d4ed8;
+    background: #dbeafe;
+  }
+  .status.in-progress {
+    color: #92400e;
+    background: #fef3c7;
+  }
+  .status.blocked,
+  .status.stale {
+    color: #991b1b;
+    background: #fee2e2;
+  }
+  .target-card h3 {
+    margin-top: 11px;
+  }
+  .target-card > p {
+    margin: 0;
+    color: #64748b;
+    font-size: 9px;
+  }
+  .target-meta {
+    display: flex;
+    gap: 5px;
+    margin-top: 9px;
+  }
+  .target-meta span {
+    padding: 3px 5px;
+    border-radius: 4px;
+    color: #475569;
+    background: #f8fafc;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 8px;
+  }
+  .target-facts {
+    display: flex;
+    gap: 9px;
+    margin-top: 8px;
+    color: #94a3b8;
+    font-size: 8px;
+  }
+  .target-foot {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: auto;
+    padding-top: 10px;
+    color: #94a3b8;
+    font-size: 8px;
+  }
+  .target-open {
+    width: 100%;
+    margin-top: 9px;
+    padding: 6px;
+    border: 1px dashed #cbd5e1;
+    border-radius: 6px;
+    color: #94a3b8;
+    background: #fbfdff;
+    font-size: 8.5px;
+    font-weight: 650;
+  }
+  .target-open.action {
+    border-style: solid;
+    border-color: #bfdbfe;
+    color: #1d4ed8;
+    background: #f8fbff;
+  }
+  .target-open.action:hover:not(:disabled) {
+    border-color: #60a5fa;
+    background: #eff6ff;
+  }
+  .source-warn {
+    color: #b45309;
+    font-weight: 700;
+  }
+  .empty {
+    padding: 30px;
+    border: 1px dashed #cbd5e1;
+    border-radius: 11px;
+    color: #64748b;
+    background: #fbfdff;
+    text-align: center;
+  }
+  .empty strong {
+    display: block;
+    margin-bottom: 4px;
+    color: #172033;
+    font-size: 12px;
+  }
+  .empty p {
+    margin: 0;
+    font-size: 10px;
+  }
+  .surface-head {
+    padding-bottom: 18px;
+    border-bottom: 1px solid #dce4ef;
+  }
+  .surface-head > p:last-child {
+    max-width: 720px;
+    margin: 0;
+    color: #64748b;
+    font-size: 12px;
+    line-height: 1.6;
+  }
+  .surface-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 18px;
+  }
+  .surface-card {
+    padding: 18px;
+    border: 1px solid #dce4ef;
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.03);
+  }
+  .surface-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 14px;
+  }
+  .surface-icon {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    color: #1d4ed8;
+    background: #e8f0ff;
+    font-size: 8px;
+    font-weight: 850;
+  }
+  .surface-card p,
+  .settings-card p {
+    margin: 0;
+    color: #64748b;
+    font-size: 10px;
+    line-height: 1.55;
+  }
+  .settings-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 18px;
+  }
+  .settings-card {
+    padding: 18px;
+    border: 1px solid #dce4ef;
+    border-radius: 12px;
+    background: #fff;
+  }
+  .settings-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 7px;
+  }
+  .settings-head h2 {
+    margin: 0;
+    font-size: 14px;
+  }
+  .version {
+    color: #94a3b8;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 8px;
+  }
+  .settings-card code {
+    color: #3730a3;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 9px;
+  }
+  .text-link {
+    display: inline-block;
+    margin-top: 10px;
+    color: #2563eb;
+    font-size: 9px;
+    font-weight: 650;
+    text-decoration: none;
+  }
+  .text-link:hover {
+    text-decoration: underline;
+  }
+  @media (max-width: 1400px) {
+    .context-item {
+      display: none;
+    }
+  }
+  @media (max-width: 1050px) {
+    .topbar {
+      gap: 14px;
+      padding: 0 18px;
+    }
+    .brand {
+      min-width: 160px;
+    }
+    .body {
+      padding: 22px 20px 50px;
+    }
+    .welcome {
+      grid-template-columns: 1fr;
+      padding: 26px;
+    }
+  }
+  @media (max-width: 900px) {
+    .target-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 760px) {
+    .nav button {
+      padding: 0 8px;
+    }
+    .surface-grid,
+    .settings-grid,
+    .meta-grid {
+      grid-template-columns: 1fr;
+    }
+    .project-head {
+      align-items: flex-start;
+      flex-direction: column;
+    }
+    .section-head {
+      flex-direction: column;
+    }
+    .add-target {
+      width: 100%;
+    }
+    .add-target select {
+      flex: 1;
+    }
+  }
+  @media (max-width: 620px) {
+    .target-grid {
+      grid-template-columns: 1fr;
+    }
   }
 </style>

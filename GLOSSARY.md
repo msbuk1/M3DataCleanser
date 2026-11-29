@@ -3,6 +3,9 @@
 Domain and architecture terms as this codebase uses them. Add a term when it
 starts carrying decisions.
 
+Terms citing `app/core/` describe the legacy Python application. Workbench terms
+describe the Tauri product; where the two differ, the workbench term is explicit.
+
 - **Issue** — one finding from any stage: a defect, a skipped step, or a change
   that was made. Recorded as a frozen `Issue` with `kind`, `severity`, `stage`,
   `row`, `field`, `before`, `after`, `message`, `target` (the catalogue name it
@@ -13,28 +16,46 @@ starts carrying decisions.
 - **Severity** — how loudly an issue is treated: `error` blocks a clean load,
   `warn` needs review, `note` is audit trail. Assigned per kind in
   `app/core/issues.py`, never inferred by a consumer.
-- **Stage** — where in the pipeline an issue arose: `check`, `recipe`, `derive`,
-  or `cross` (cross-target orphan checks).
+- **Stage** — where in the pipeline an issue arose: `check`, `recipe`, or
+  `cross` (cross-target orphan checks). `derive` is reserved and currently
+  unused.
 - **Source row** — the stable, 0-based row identity assigned when a file is
-  loaded (`src_row`, carried as the frame's index). It survives recipes and
-  mapping, and is never written to exports.
-- **Issues module** — `app/core/issues.py`: the collector and the only place
-  that defines kinds, severities, and the two frame projections
-  (full, and legacy for the ERRORS sheet).
+  loaded (`src_row`, carried as the frame's index). It survives recipes,
+  mapping, and validation; it appears in ERRORS/Audit as `row` where applicable,
+  but is never a column in the EVS100 load file.
+- **Issues module** — `app/core/issues.py`: the legacy collector and the only
+  place that defines kinds, severities, and the two frame projections
+  (full, and legacy for the ERRORS sheet). The workbench owns the same record
+  shape in Rust.
+- **Project** — the resumable workbench container: manifest, target runs,
+  source references and hashes, evidence, and tenant/company binding. Divisions
+  are per target run.
+- **Target run** — one target's source, cleansing plan, mapping, metadata
+  snapshot, division, validation, generated file, approval, upload, and cleanup
+  receipts.
+- **Source reference** — the target run's canonical source path, SHA-256, size,
+  modification time, and row/column counts. The source file is not copied into
+  the project. A missing or changed source marks the run stale until relinked.
+- **Source profile** — the raw-source finding set computed in Rust from the
+  canonical Parquet: missing values, distinct values, duplicate candidates,
+  whitespace, case collisions, length, patterns, and samples. It is descriptive,
+  not a cleansing decision.
+- **Canonical source table** — the Parquet cache keyed by the source SHA-256,
+  with `src_row` first. It is derived data; the original CSV/XLSX remains
+  authoritative, and the cache can be rebuilt from it.
 - **Target** — one M3 MI target, composed of a template's field specs and the
   tenant code tables that apply to it: `fields`, `required`, `keys`, `defaults`,
   `code_columns`, `cross_checks`, `order`. Loaded by name through the catalogue.
-- **Target catalogue** — `app/core/targets.py`: `Targets(directory)` with
-  `get(name)`, `list()` (load order) and `reload()`; the app uses the cached
-  module-level `TARGETS`. It is the only reader of `templates/`.
+- **Target catalogue** — the curated target definitions in `templates/`, loaded
+  by `Targets`. The legacy Python implementation is `app/core/targets.py`; the
+  workbench bundles the same catalogue as resources. It is the only reader of
+  `templates/`.
 - **Cross-check** — a structured entry in a template's `cross_checks`:
   `{parent, parent_keys, child_keys}`. Executed by the migration set, never by a
   hardcoded function.
-- **Migration set** — `app/core/migration.py`: the targets loaded together,
-  keyed by target name. `check()` re-runs the per-target checks and then every
-  cross-check whose parent is present; a missing parent is a `skipped` warn.
-  `export(directory)` writes one `M3_READY_<target>.csv` per member and a
-  combined `ERRORS_MIGRATION.xlsx`.
+- **Migration set** — the project's target runs in load order, keyed by target,
+  with cross-target checks and staleness. The legacy implementation is
+  `app/core/migration.py`; the workbench owns it in `MigrationSet`.
 - **Codes** — `app/core/codes.py`: the synonym vocabulary (canonical value ->
   known spellings) and the column -> domain map. Loaded from
   `templates/code_tables.json` (`aliases`) through the target catalogue.
@@ -46,8 +67,45 @@ starts carrying decisions.
   `Config(path, environ)` reads environment overrides, then the file, then
   defaults; `update()` writes only the file; recent files (newest ten, existing
   only) are owned here. `CONFIG` is the app's instance.
-- **Session** — `app/core/session.py`: one owner for the open file's pipeline
-  (raw -> cleaned -> mapped -> clean + issues) and the migration set. Every
-  change to the data, recipe or mapping clears validation, so a stale validated
-  frame cannot be exported. `export()` and `add_to_migration()` require a
-  validated frame; the window only draws the state.
+- **Session** — the active workbench state for one target run: source,
+  cleansing plan, mapping, validation, generation, and approval. The legacy
+  Python `app/core/session.py` also owned the migration set; the workbench
+  separates `Project` and `MigrationSet`.
+- **Parity gate** — the evidence required before the Tauri app becomes the only
+  supported migration path: golden fixtures for the durable migration core plus
+  one real pilot, signed off by the product owner.
+- **Golden fixture** — a shared source file, expected cleaned/mapped output,
+  expected issues, and expected export used to compare Python and Tauri behavior.
+- **Reference oracle** — the Python app's transition role: runnable for
+  comparison and fixture generation, not supported for production migrations,
+  and receiving no new features.
+- **Audit sheet** — the second sheet in the ERRORS workbook. It carries
+  before/after, stage, recipe step, dedupe source rows, source hash, and
+  plan/table snapshots while the seven-column ERRORS sheet stays compatible.
+- **CUNO policy** — a project-level rule for assigning customer numbers:
+  explicit mapping, a recorded sequence, or direct legacy-number mapping.
+  Changing it invalidates validation and approval.
+- **Tenant context** — the host/tenant/company identity a project is bound to.
+  Divisions vary per target run and are recorded with each run; metadata
+  snapshots and caches are scoped to the tenant/company and, where applicable,
+  the division and language.
+- **Backend-service credential** — the administrator-provided `.ionapi` used
+  with the client-credentials grant. The client secret stays in the file;
+  access tokens stay in memory.
+- **Execution identity** — the identity M3 will attribute an upload or import
+  to. It is distinct from the approving human, the operator, and the
+  authenticated service account.
+- **Upload receipt** — the app-side record of a remote upload: tenant/company/
+  division, target, filename, hash, size, HTTP status, list metadata, and any
+  job ID. It contains no secrets.
+- **Cleanup receipt** — the app-side record of an explicit remote-file delete
+  and its verification. It is separate from project deletion or `Forget`.
+- **Support bundle** — a user-initiated, redacted diagnostic export. It may
+  include metadata and selected error text; it never includes secrets, tokens,
+  request bodies, or row data.
+- **Project evidence chain** — the source reference/hash, cleaned snapshot,
+  plan/mapping, metadata snapshot, validation report, generated file, approval,
+  upload receipt, cleanup receipt, and audit kept for the life of the project.
+- **Reference record lookup** — a target-scoped, read-only `Lst`/`Get` query for
+  an existing M3 record. Results are paged and session-only; it is not
+  reconciliation and never writes.

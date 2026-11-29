@@ -1,15 +1,17 @@
-# ION API connection results
+# ION API connection results (historical prototype)
+
+> **Historical prototype result.** This verified the interactive SSO development flow. Release 1 uses a backend-service `.ionapi` with client credentials and no persistent production SSO profile; see `BUILD_PLAN.md` Slice 6 and issue #11. The read-only MI findings and tenant URL behavior remain valid.
 
 **Date:** 2026-11-28  
 **Environment:** `ICSGDENA002_DEV`  
 **Authorized App file:** `Odin_SDK_DEV.ionapi`  
-**Status:** verified read-only connection
+**Status:** verified read-only connection in the development prototype
 
 ## Verified flow
 
 1. The user selects an administrator-provided `.ionapi` file.
 2. Rust reads the registration without returning its client secret to the frontend.
-3. The app opens the ION API SSO flow in an incognito webview.
+3. The app opens the ION API SSO flow in a dedicated WebView2 profile.
 4. ION redirects to the exact registered URI, `http://localhost:8080`.
 5. Rust captures the bearer token from the redirect fragment and keeps it in memory.
 6. Rust calls the M3 MI endpoint through ION API.
@@ -39,12 +41,13 @@ Confirmed user context:
 - OAuth error reporting
 - building the tenant-scoped ION M3 MI URL
 
-## Remembered connection
+## Remembered connection (development prototype only)
 
-- The app saves only the selected `.ionapi` file path in its local config.
+- The prototype saves only the selected `.ionapi` file path in its local config.
 - A dedicated persistent WebView2 profile retains the tenant SSO cookies, so a later launch can complete the redirect without asking for credentials again.
 - The `.ionapi` file remains the single source of the client registration and secret.
 - **Forget** clears the saved path, the in-memory token, and the SSO profile.
+- This persistent SSO profile is **not** the release-1 production model. The production path uses a backend-service credential and keeps only a non-secret `.ionapi` path.
 
 ## Security boundaries
 
@@ -56,4 +59,4 @@ Confirmed user context:
 
 ## Remaining work
 
-The connection proves authentication and M3 MI access. The next step is a read-only MI List transaction that writes a canonical Parquet table with `src_row`.
+The connection proves authentication and M3 MI access in the development prototype. The migration workflow and the production backend-service path are now planned in `BUILD_PLAN.md`; the next implementation step is the workbench shell and project lifecycle in Slice 1.

@@ -24,6 +24,10 @@ try {
         --distpath $dist `
         --workpath (Join-Path $build "work") `
         --specpath $build `
+        --hidden-import openpyxl `
+        --exclude-module PySide6 `
+        --exclude-module PyQt5 `
+        --exclude-module PyQt6 `
         (Join-Path $root "python_adapter\adapter.py")
     if (-not (Test-Path $built)) { throw "PyInstaller did not produce $built" }
     Move-Item $built $target -Force

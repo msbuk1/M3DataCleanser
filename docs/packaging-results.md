@@ -1,9 +1,11 @@
-# Phase 1 — Windows Packaging Results
+# Windows packaging results (historical)
 
-**Date:** 2026-11-27  
-**Branch:** `prototype/tauri-vertical-slice`  
-**Target:** Windows 10/11 x64  
-**Installer:** NSIS, per-user, unsigned
+> **Historical result.** This was recorded on the deleted `prototype/tauri-vertical-slice` branch. The measurements and pending checks remain valid, but the current delivery plan is the vertical-slice plan in `BUILD_PLAN.md`.
+
+- **Date:** 2026-11-27
+- **Branch:** historical prototype branch, folded into `main`
+- **Target:** Windows 10/11 x64
+- **Installer:** NSIS, per-user, unsigned
 
 ## Build result
 
@@ -85,7 +87,7 @@ Reasons:
 
 A one-directory sidecar may improve cold start, but it adds resource-bundling and installed-layout complexity. Revisit only if cold startup fails the release target on a clean VM.
 
-## Phase 1 status
+## Packaging status
 
 **Local packaging proof: passed.**
 
@@ -97,4 +99,4 @@ Still pending:
 - Authenticode signing.
 - Final cold-start measurement on the reference VM.
 
-Phase 1 should not be marked fully complete until the clean-VM test passes.
+Packaging should not be marked fully complete until the clean-VM test passes.

@@ -4,13 +4,13 @@ This repository contains the legacy Python M3 migration app, the Tauri migration
 
 ## First move
 
-Before proposing product scope, architecture changes, or implementation phases:
+Before proposing product scope, architecture changes, or implementation slices:
 
 1. Read the [Wayfinder map](https://github.com/msbuk1/M3DataCleanser/issues/1) and its open child issues.
 2. Treat the map as the canonical product-direction record. Do not restate or silently change its decisions in code or docs.
 3. Use the `wayfinder` skill for product-direction work. Use the `grilling` and `domain-modeling` skills for decision tickets.
 
-`BUILD_PLAN.md` predates the Wayfinder direction. It is historical context until rewritten from the map’s decisions; do not execute its phases as the current plan.
+`BUILD_PLAN.md` is the current vertical-slice plan derived from the map’s decisions. Keep it aligned with the map; do not revive the old phase names or execute a slice whose dependencies are not green.
 
 ## Questions
 
@@ -30,7 +30,7 @@ Ask the user **one decision at a time**, in plain English.
 | `tests/` | Python domain and workflow tests |
 | `templates/` | Curated M3 target definitions and code tables |
 | `src/` | Svelte 5 frontend for the Tauri product direction |
-| `src-tauri/` | Rust/Tauri shell, domain core, and ION API prototype |
+| `src-tauri/` | Rust/Tauri shell, domain core, and ION API integration |
 | `python_adapter/` | Persistent pandas/openpyxl sidecar |
 | `docs/` | Research and delivery notes |
 | `scripts/` | Build, bundle, and smoke-test scripts |
@@ -44,8 +44,9 @@ Ask the user **one decision at a time**, in plain English.
 
 ## Architecture rules
 
-- `Session` owns the open source, cleaning state, mapping, validation, and migration set.
-- `Targets`, `Codes`, `Issues`, and `MigrationSet` are single-owner Rust modules.
+- `Project` owns the project manifest, target runs, source references/hashes, evidence, and tenant/company binding. Divisions are per target run.
+- `Session` owns the active target run: source, cleansing plan, mapping, validation, generation, and approval state.
+- `Targets`, `Codes`, `Issues`, `CleansingPlan`, `ConversionTables`, `MigrationSet`, `Approval`, and `Upload` are single-owner Rust modules.
 - The Python adapter owns file reading, pandas recipes, and Excel writing only.
 - Large tables move through Parquet, never command JSON.
 - Every canonical table has `src_row: Int64` as its first column. `src_row` is assigned once from the source and survives cleaning, mapping, validation, and export.
@@ -55,11 +56,14 @@ Ask the user **one decision at a time**, in plain English.
 
 ## M3 connectivity and secrets
 
-- ION API authentication uses an administrator-provided `.ionapi` file. The client secret stays in that file and must never be logged, returned to the frontend, or committed.
+- Release 1 uses an administrator-provided **backend-service** `.ionapi` with client credentials. The client secret stays in that file and must never be logged, returned to the frontend, copied into app config, or committed.
 - `.ionapi` files are gitignored.
-- Bearer tokens stay in memory; caches and remembered paths go in the app-local data directory.
+- Bearer tokens stay in memory; caches and remembered paths go in the app-local data directory. No refresh token or production SSO cookie profile is persisted.
+- The interactive SSO browser profile is a development-only tool; it must not be on the release authentication path.
 - MI input metadata is the mapping authority. MDP table metadata is advisory physical context.
-- Metadata and table caches must be tenant-scoped and usable offline; never reuse another tenant’s cache.
+- Metadata and table caches must be tenant/company-scoped, plus division/language where metadata varies, and usable offline; never reuse another tenant’s or company’s cache.
+- A project binds to one tenant and company; divisions vary per target run and are recorded with the run.
+- Reference record lookup is read-only, target-scoped, and paged. It must never expose Add/Change transactions or persist result rows.
 - Human approval is required before every upload. The app never writes M3 business data through Add/Change MI.
 
 ## Checks
@@ -87,6 +91,8 @@ npm.cmd run sidecar
 npm.cmd run prototype:connection
 npm.cmd run tauri build
 ```
+
+`prototype:connection` starts the development-only interactive SSO prototype; it is not the release authentication path.
 
 ## Working style
 

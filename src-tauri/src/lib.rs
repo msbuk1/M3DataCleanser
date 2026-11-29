@@ -3,6 +3,11 @@ mod inspection;
 #[cfg(debug_assertions)]
 mod ionapi_prototype;
 mod model;
+mod profile;
+mod project;
+mod settings;
+mod source;
+mod targets;
 
 use std::path::PathBuf;
 
@@ -10,8 +15,9 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::adapter::WorkerState;
 use crate::model::Inspection;
+use crate::project::ProjectState;
 
-fn cache_dir(app: &AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn cache_dir(app: &AppHandle) -> Result<PathBuf, String> {
     let directory = app
         .path()
         .app_cache_dir()
@@ -30,7 +36,8 @@ async fn inspect_path(
         return Err(format!("file not found: {}", source.display()));
     }
     let cache = cache_dir(&app)?;
-    let table = adapter::read_table(&app, &state, &source, &cache).await?;
+    let table_path = cache.join(format!("inspect-{}.parquet", uuid::Uuid::new_v4()));
+    let table = adapter::read_table(&app, &state, &source, &table_path).await?;
     let table_path = PathBuf::from(table.table_path);
     let source_path = source.to_string_lossy().into_owned();
 
@@ -76,6 +83,7 @@ async fn inspect_sample(
 pub fn run() {
     let builder = tauri::Builder::default()
         .manage(WorkerState::default())
+        .manage(ProjectState::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init());
 
@@ -83,6 +91,20 @@ pub fn run() {
     let builder = builder
         .manage(ionapi_prototype::IonApiPrototypeState::default())
         .invoke_handler(tauri::generate_handler![
+            project::project_create,
+            project::project_open,
+            project::project_save,
+            project::project_close,
+            project::project_current,
+            project::project_add_target,
+            targets::target_list,
+            settings::recent_projects,
+            source::source_link,
+            source::source_profile,
+            source::source_page,
+            source::source_status,
+            source::source_unlink,
+            source::project_source_check,
             inspect_csv,
             inspect_sample,
             ionapi_prototype::prototype_load_ionapi,
@@ -98,9 +120,24 @@ pub fn run() {
         ]);
 
     #[cfg(not(debug_assertions))]
-    let builder = builder.invoke_handler(tauri::generate_handler![inspect_csv, inspect_sample]);
+    let builder = builder.invoke_handler(tauri::generate_handler![
+        project::project_create,
+        project::project_open,
+        project::project_save,
+        project::project_close,
+        project::project_current,
+        project::project_add_target,
+        targets::target_list,
+        settings::recent_projects,
+        source::source_link,
+        source::source_profile,
+        source::source_page,
+        source::source_status,
+        source::source_unlink,
+        source::project_source_check
+    ]);
 
     builder
         .run(tauri::generate_context!())
-        .expect("error while running M3 Data Cleanser");
+        .expect("error while running M3 Migration Workbench");
 }

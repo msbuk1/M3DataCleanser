@@ -1,5 +1,8 @@
-//! EXPERIMENTAL PROTOTYPE: ION API OAuth using an administrator-provided
-//! `.ionapi` Authorized App registration. No credentials are persisted.
+//! DEVELOPMENT-ONLY PROTOTYPE: interactive ION API SSO using an
+//! administrator-provided `.ionapi` Authorized App registration. Release 1
+//! uses a backend-service credential; this interactive profile is not the
+//! production auth path. Access tokens are memory-only; SSO cookies live in
+//! the development profile.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};

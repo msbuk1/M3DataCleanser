@@ -1,5 +1,7 @@
 # M3 Data Cleanser
 
+> The repository and the legacy Python application retain the **M3 Data Cleanser** name. The Tauri product direction is the **M3 Migration Workbench**; the current delivery plan is the vertical-slice plan in `BUILD_PLAN.md`.
+
 This repository contains the existing Python desktop application and the Tauri 2 migration prototype.
 
 ## Existing Python application
@@ -19,7 +21,7 @@ Templates in `templates/` use exact MI field names/lengths. Edit `code_tables.js
 
 Code synonyms live in the same file under `aliases` (canonical value → known spellings). Clean-up translates a value to what it means, validation still requires the tenant value, and its message names the meaning (`USA means US`; `FRANCE means FR; FR not in code_tables`).
 
-- Customer: autonumber CUNO, legacy no → YREF (+ ALCU first 10)
+- Customer: the Python app only mirrors `YREF` into `ALCU`; CUNO assignment is not implemented. Release 1 uses a per-project CUNO policy (explicit mapping, recorded sequence, or direct legacy number).
 - Load order: MMS200 Basic → Fac → Whs, then CRS610/620, then PDS001 (the `order` field in each template)
 - Cross-target checks: `app/core/migration.py`; each template declares its `cross_checks` as `{parent, parent_keys, child_keys}`
 
@@ -30,7 +32,7 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-`app/core/issues.py` is the single record shape for validation errors, recipe changes, and orphan checks; see `GLOSSARY.md` for the vocabulary. The ERRORS sheet is its legacy projection (row, field, issue, value, stage, severity), and `row` is the source row of the loaded file, so it survives dedupes.
+`app/core/issues.py` is the single record shape for validation errors, recipe changes, and orphan checks; see `GLOSSARY.md` for the vocabulary. The ERRORS sheet is its legacy projection (row, field, issue, value, stage, severity, target), and `row` is the source row of the loaded file, so it survives dedupes.
 
 `app/core/session.py` owns the four-step flow and migration set; the window just draws its state. `app/core/targets.py` is the target catalogue: template metadata plus tenant codes, composed once and cached for the session (`TARGETS.reload()` after editing templates).
 
@@ -38,21 +40,21 @@ Settings live in `.settings.json` (gitignored, local only). Environment variable
 
 ---
 
-## Tauri 2 migration prototype
+## M3 Migration Workbench (Tauri 2)
 
-The Tauri prototype implements Option B:
+The Tauri workbench currently implements the project shell and source intake over the proven Rust-domain + narrow Python-adapter seam:
 
 ```text
 Svelte frontend
   → Tauri command
-  → Rust-owned inspection
-  → Python pandas adapter
+  → Rust-owned source reference, profile, and paging
+  → Python pandas adapter (CSV / XLSX)
   → canonical Parquet with src_row
-  → Rust/Polars validation
-  → 100-row preview
+  → Rust/Polars profile findings
+  → paged preview (50 rows by default)
 ```
 
-It proves the cross-language seam and Windows packaging path. It is not yet the full M3 cleansing application. The phased plan is in `BUILD_PLAN.md`; Phase 1 results are in `docs/phase1-results.md`.
+It proves the cross-language seam and Windows packaging path. It is not yet the full M3 cleansing application. The vertical-slice plan is in `BUILD_PLAN.md`; Slice 1 and Slice 2 results are in `docs/slice1-results.md` and `docs/slice2-results.md`, and packaging history is in `docs/packaging-results.md`.
 
 ### Prerequisites
 
@@ -72,11 +74,15 @@ npm run slice
 
 `npm run slice` builds the Python sidecar with PyInstaller, names it for the Rust target triple, and starts Tauri.
 
-Use **Load sample** or open any CSV. The sample intentionally contains a duplicate key, a blank key, and an overlong description so the Rust validation path is visible.
+The workbench shell is the landing page: create or open a project, add the six curated targets, and reopen recent projects. Each target card can take one CSV, XLSX, or XLSM source. The source file stays where it is; the project stores its path, SHA-256, size, and row/column counts. A canonical Parquet table is cached by hash, and the source panel shows initial findings, per-column profiles, and a paged raw preview.
+
+Changing or moving a source marks the target stale and blocks the cached profile until the source is relinked. Slice 1 and Slice 2 evidence is in `docs/slice1-results.md` and `docs/slice2-results.md`.
+
+The development connection/metadata/sample-inspection page is at `/prototype/connection` while `npm run tauri dev` is running. The sample intentionally contains a duplicate key, a blank key, and an overlong description so the Rust validation path is visible.
 
 ### Verified ION API connection
 
-Development builds include an experimental ION API connection prototype:
+Development builds include an experimental ION API connection prototype at `/prototype/connection` (also linked from Settings → Tenant connection):
 
 ```powershell
 npm run prototype:connection
@@ -89,6 +95,8 @@ npm run prototype:connection
 Rust captures the bearer token in memory and calls `MNS150MI/GetUserData` through the tenant-scoped ION API route. The app remembers only the `.ionapi` path and reuses a dedicated SSO browser profile; the bearer token remains memory-only. **Forget** clears both. The client secret is not stored in app state, logged, or sent to the frontend, and `.ionapi` files are gitignored.
 
 Verified against DEV tenant `ICSGDENA002_DEV`; see `docs/ionapi-connection-results.md`. This prototype is compiled only in development builds.
+
+> This is a development-only interactive SSO prototype. Release 1 uses a backend-service `.ionapi` with client credentials and no persistent SSO profile; see `BUILD_PLAN.md` Slice 6.
 
 ### MI transaction and table metadata
 
@@ -106,13 +114,18 @@ After connecting with ION API, the development app can load two metadata layers.
 
 MI transaction metadata is the contract for validating mapping lengths, required fields, and unknown target fields. Table metadata provides physical table and column context such as `OCUSMA`.
 
+> Release 1 scopes metadata caches to tenant/company and, where metadata varies, division/language. The current prototype's tenant-only path is a development limitation; see `BUILD_PLAN.md` Slice 6.
+
+> The workbench shell now uses **Project / Reference / Settings**. The tenant connection and live metadata remain placeholders until Slice 6; the current connection/metadata page is at `/prototype/connection`. Read-only M3 record lookup arrives in Slice 7.
+
 ### What the slice proved
 
-- Python reads CSV and writes canonical Parquet with an explicit `src_row` column.
-- Rust/Polars reads that Parquet, validates it, and returns only a 100-row preview.
+- Python reads CSV and XLSX as text and writes canonical Parquet with an explicit `src_row` column.
+- Duplicate headers, reserved `src_row`, CP1252, accents, leading zeros, and empty rows are preserved or disambiguated without renumbering.
+- Rust/Polars reads that Parquet, profiles the raw values, and returns only paged previews.
 - The sidecar is a persistent supervised worker: pandas import cost is paid once.
-- Measured on the prototype machine: cold PyInstaller one-file startup was about 5.5 seconds; a warm second file load was 0.104 seconds.
-- The sample produces 6 rows, 5 columns, and 4 expected issues.
+- Measured on the prototype machine: a 10,000-row source linked, profiled, and returned its first page in about 183 ms with the sidecar warm. Cold PyInstaller one-file startup was about 5.5 seconds in the earlier prototype.
+- The source sidecar is 60.62 MiB, includes `openpyxl`, and contains no PySide/PyQt/Qt modules.
 
 ### Tauri checks and packaging
 
@@ -133,7 +146,7 @@ npm run bundle:inspect
 For a clean-VM install/launch/uninstall smoke test:
 
 ```powershell
-npm run bundle:smoke -- -InstallerPath .\src-tauri\target\release\bundle\nsis\M3DataCleanser-setup.exe
+npm run bundle:smoke -- -InstallerPath ".\src-tauri\target\release\bundle\nsis\M3 Migration Workbench_0.1.0_x64-setup.exe"
 ```
 
 Release 1 packaging decisions: Windows 10/11 x64, NSIS per-user installation, WebView2 `downloadBootstrapper`, Python sidecar through `externalBin`, and no auto-updater.

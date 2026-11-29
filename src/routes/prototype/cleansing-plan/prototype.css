@@ -1,0 +1,254 @@
+:root {
+  --pp-bg: #f3f6fb;
+  --pp-panel: #ffffff;
+  --pp-ink: #172033;
+  --pp-muted: #64748b;
+  --pp-faint: #94a3b8;
+  --pp-line: #dce4ef;
+  --pp-line-soft: #eaf0f7;
+  --pp-brand: #2563eb;
+  --pp-brand-dark: #1d4ed8;
+  --pp-brand-soft: #eff6ff;
+  --pp-green: #047857;
+  --pp-green-soft: #ecfdf5;
+  --pp-amber: #b45309;
+  --pp-amber-soft: #fffbeb;
+  --pp-red: #b91c1c;
+  --pp-red-soft: #fef2f2;
+  --pp-purple: #6d28d9;
+  --pp-purple-soft: #f5f3ff;
+  --pp-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+  --pp-radius: 12px;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  color: var(--pp-ink);
+  background: var(--pp-bg);
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.pp-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--pp-line);
+  border-radius: 9px;
+  padding: 8px 12px;
+  color: var(--pp-ink);
+  background: #fff;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1;
+  transition: 0.15s ease;
+}
+
+.pp-btn:hover:not(:disabled) {
+  border-color: #b9c7d8;
+}
+
+.pp-btn-primary {
+  border-color: var(--pp-brand);
+  color: #fff;
+  background: var(--pp-brand);
+  box-shadow: 0 5px 14px rgba(37, 99, 235, 0.22);
+}
+
+.pp-btn-primary:hover:not(:disabled) {
+  background: var(--pp-brand-dark);
+}
+
+.pp-btn-ghost {
+  border-color: transparent;
+  color: var(--pp-muted);
+  background: transparent;
+}
+
+.pp-btn-ghost:hover:not(:disabled) {
+  color: var(--pp-ink);
+  background: #f1f5f9;
+}
+
+.pp-btn-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--pp-line);
+  border-radius: 8px;
+  color: var(--pp-muted);
+  background: #fff;
+}
+
+.pp-btn-icon:hover:not(:disabled) {
+  color: var(--pp-ink);
+  border-color: #b9c7d8;
+}
+
+.pp-eyebrow {
+  margin: 0;
+  color: var(--pp-brand);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+}
+
+.pp-code {
+  font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+  font-size: 11px;
+}
+
+.pp-input,
+.pp-select,
+.pp-textarea {
+  width: 100%;
+  border: 1px solid var(--pp-line);
+  border-radius: 8px;
+  padding: 7px 9px;
+  color: var(--pp-ink);
+  background: #fff;
+  font-size: 12px;
+}
+
+.pp-input::placeholder,
+.pp-textarea::placeholder {
+  color: #a8b5c6;
+}
+
+.pp-input:focus,
+.pp-select:focus,
+.pp-textarea:focus {
+  outline: 3px solid rgba(37, 99, 235, 0.12);
+  border-color: #93c5fd;
+}
+
+.pp-seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 8px;
+  background: #f1f5f9;
+}
+
+.pp-seg button {
+  border: 0;
+  border-radius: 6px;
+  padding: 5px 9px;
+  color: var(--pp-muted);
+  background: transparent;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.pp-seg button.on {
+  color: var(--pp-ink);
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.13);
+}
+
+.pp-switch {
+  position: relative;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 16px;
+  border: 0;
+  border-radius: 999px;
+  background: #cbd5e1;
+  transition: 0.15s ease;
+}
+
+.pp-switch::after {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.25);
+  content: "";
+  transition: 0.15s ease;
+}
+
+.pp-switch.on {
+  background: var(--pp-brand);
+}
+
+.pp-switch.on::after {
+  left: 14px;
+}
+
+.pp-scroll {
+  scrollbar-color: #c7d2e1 transparent;
+  scrollbar-width: thin;
+}
+
+.pp-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.pp-scroll::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: #c7d2e1;
+  background-clip: content-box;
+}
+
+.pp-toast {
+  position: fixed;
+  bottom: 86px;
+  left: 50%;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border: 1px solid #a7f3d0;
+  border-radius: 10px;
+  color: #065f46;
+  background: #ecfdf5;
+  box-shadow: var(--pp-shadow);
+  font-size: 12px;
+  font-weight: 600;
+  transform: translateX(-50%);
+}
+
+.pp-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  padding: 0;
+  border: 0;
+  background: rgba(15, 23, 42, 0.28);
+  backdrop-filter: blur(1px);
+}

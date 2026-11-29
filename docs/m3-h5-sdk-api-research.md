@@ -1,5 +1,7 @@
 # M3 H5 SDK / Odin: API and authentication research
 
+> **Historical research note.** It informed the ION API prototype and remains a useful protocol reference. Release 1 now uses a backend-service `.ionapi` and Rust `reqwest` for ION API calls; the Python sidecar handles file reading, pandas recipes, and Excel writing only. The Python-transport recommendation below is superseded. See `BUILD_PLAN.md` Slice 6.
+
 **Date:** 2026-11-28  
 **Repository:** <https://github.com/infor-cloud/m3-h5-sdk>  
 **Pinned source:** `master` at `6a89ffca1397e13850900405091df82bc76aad2b` (2026-10-16, merge of PR #233). The published `@infor-up/m3-odin` and `@infor-up/m3-odin-cli` 8.2.0 npm metadata both report the same `gitHead`. ([repository metadata][repo-api], [core npm metadata][npm-core], [CLI npm metadata][npm-cli])
@@ -12,7 +14,7 @@
 
 **Verified:** the primary data path is M3 MI transactions over HTTP GET, currently defaulting to `/m3api-rest/v2/execute/{program}/{transaction}`. It is not a generic public REST/ODate client. The caller must already know the MI program, transaction, input fields, and output fields. ([MI runtime:474-576][mi-execute])
 
-**Recommendation:** use the SDK as a **protocol reference**, not as a runtime dependency of the Tauri/Python application. For M3 Data Cleanser, the most promising path is a narrow Python transport operation that authenticates, calls documented MI list/get transactions, preserves raw string values and metadata, and writes the existing canonical Parquet contract with `src_row`. Rust should continue to own session/domain orchestration. This is a proposed extension beyond the current CSV-only sidecar, not something the SDK itself provides. ([current adapter:30-53][local-adapter], [BUILD_PLAN.md:35-48,82-113][local-plan])
+**Historical recommendation:** use the SDK as a **protocol reference**, not as a runtime dependency of the Tauri/Python application. At the time, the proposed path was a narrow Python transport operation that authenticates, calls documented MI list/get transactions, preserves raw string values and metadata, and writes the canonical Parquet contract with `src_row`. That Python-transport recommendation is superseded by the current backend-service + Rust `reqwest` direction in `BUILD_PLAN.md`; the protocol findings remain useful. ([current adapter:30-53][local-adapter])
 
 **Unknown:** whether the target M3 environment supports v2, which MI transactions expose the required tables, the production ION API route and non-interactive auth options, and the transactions' real pagination/export limits. Those require the M3 administrator and current official M3/ION API documentation; they are not established by this repository.
 
@@ -321,7 +323,7 @@ These examples demonstrate ION API transport only; they should not be treated as
 
 ---
 
-## 7. How this should inform a Python adapter for M3 Data Cleanser
+## 7. Historical: how this could inform a Python adapter
 
 This section is **recommendation**, grounded in the verified behavior above and the project's current architecture.
 

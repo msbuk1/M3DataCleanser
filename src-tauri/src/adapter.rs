@@ -11,6 +11,16 @@ use uuid::Uuid;
 
 use crate::model::{AdapterRequest, AdapterResponse, ReadTableResult};
 
+fn take_line(buffer: &mut Vec<u8>) -> Option<String> {
+    let position = buffer.iter().position(|byte| *byte == b'\n')?;
+    let line: Vec<u8> = buffer.drain(..=position).collect();
+    Some(
+        String::from_utf8_lossy(&line)
+            .trim_end_matches(|character| character == '\r' || character == '\n')
+            .to_owned(),
+    )
+}
+
 struct WorkerCommand {
     id: String,
     request: AdapterRequest,
@@ -56,6 +66,7 @@ fn start(app: &AppHandle) -> Result<SidecarClient, String> {
     tauri::async_runtime::spawn(async move {
         let mut pending: HashMap<String, oneshot::Sender<Result<ReadTableResult, String>>> =
             HashMap::new();
+        let mut stdout = Vec::new();
         let mut receiver = receiver;
         loop {
             tokio::select! {
@@ -76,19 +87,24 @@ fn start(app: &AppHandle) -> Result<SidecarClient, String> {
                 Some(event) = output.recv() => {
                     match event {
                         CommandEvent::Stdout(bytes) => {
-                            let text = String::from_utf8_lossy(&bytes);
-                            let Ok(response) = serde_json::from_str::<AdapterResponse>(&text) else {
-                                continue;
-                            };
-                            let Some(reply) = pending.remove(&response.id) else {
-                                continue;
-                            };
-                            let result = if response.ok {
-                                response.result.ok_or_else(|| "Python adapter returned no table".to_string())
-                            } else {
-                                Err(response.error.unwrap_or_else(|| "Python adapter failed".to_string()))
-                            };
-                            let _ = reply.send(result);
+                            stdout.extend_from_slice(&bytes);
+                            while let Some(text) = take_line(&mut stdout) {
+                                if text.trim().is_empty() {
+                                    continue;
+                                }
+                                let Ok(response) = serde_json::from_str::<AdapterResponse>(&text) else {
+                                    continue;
+                                };
+                                let Some(reply) = pending.remove(&response.id) else {
+                                    continue;
+                                };
+                                let result = if response.ok {
+                                    response.result.ok_or_else(|| "Python adapter returned no table".to_string())
+                                } else {
+                                    Err(response.error.unwrap_or_else(|| "Python adapter failed".to_string()))
+                                };
+                                let _ = reply.send(result);
+                            }
                         }
                         CommandEvent::Stderr(bytes) => eprintln!("[python-adapter] {}", String::from_utf8_lossy(&bytes)),
                         CommandEvent::Error(error) => {
@@ -117,11 +133,10 @@ pub async fn read_table(
     app: &AppHandle,
     state: &WorkerState,
     source: &Path,
-    cache_dir: &Path,
+    output_path: &Path,
 ) -> Result<ReadTableResult, String> {
     let client = state.client(app)?;
     let id = Uuid::new_v4().to_string();
-    let output_path = cache_dir.join(format!("{id}.parquet"));
     let request = AdapterRequest {
         id: id.clone(),
         op: "read_table".into(),
@@ -139,4 +154,26 @@ pub async fn read_table(
         .await
         .map_err(|_| "Python adapter timed out after 60 seconds".to_string())?
         .map_err(|_| "Python adapter stopped before replying".to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::take_line;
+
+    #[test]
+    fn stdout_lines_survive_chunk_boundaries() {
+        let mut buffer = Vec::new();
+        assert_eq!(take_line(&mut buffer), None);
+
+        buffer.extend_from_slice(b"{\"id\":\"one\"}\r");
+        assert_eq!(take_line(&mut buffer), None);
+
+        buffer.extend_from_slice(b"\n{\"id\":\"two\"}\n{\"id\":\"thr");
+        assert_eq!(take_line(&mut buffer).as_deref(), Some("{\"id\":\"one\"}"));
+        assert_eq!(take_line(&mut buffer).as_deref(), Some("{\"id\":\"two\"}"));
+        assert_eq!(take_line(&mut buffer), None);
+
+        buffer.extend_from_slice(b"ee\"}\n");
+        assert_eq!(take_line(&mut buffer).as_deref(), Some("{\"id\":\"three\"}"));
+    }
 }

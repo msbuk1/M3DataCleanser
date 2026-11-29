@@ -11,7 +11,10 @@ $install = Start-Process -FilePath $InstallerPath -ArgumentList "/S" -Wait -Pass
 if ($install.ExitCode -ne 0) { throw "Installer exited with code $($install.ExitCode)" }
 
 $uninstallEntry = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*" -ErrorAction SilentlyContinue |
-    Where-Object { $_.DisplayName -eq "M3 Data Cleanser" } |
+    Where-Object {
+        $_.DisplayName -like "M3 Migration Workbench*" -or
+        $_.DisplayName -like "M3 Data Cleanser*"
+    } |
     Select-Object -First 1
 $installDir = $null
 if ($uninstallEntry -and $uninstallEntry.InstallLocation) {
@@ -38,6 +41,38 @@ $sample = Get-ChildItem $installDir -Filter "items.csv" -Recurse -ErrorAction Si
     Select-Object -First 1
 if (-not $sample) { throw "Bundled sample resource missing under $installDir" }
 
+$targetCatalogue = Get-ChildItem $installDir -Filter "CRS610.json" -Recurse -ErrorAction SilentlyContinue |
+    Select-Object -First 1
+if (-not $targetCatalogue) { throw "Bundled target catalogue missing under $installDir" }
+
+Write-Host "Checking installed Python sidecar..."
+$smokeDir = Join-Path $env:TEMP ("m3-sidecar-smoke-" + [guid]::NewGuid())
+New-Item -ItemType Directory -Force -Path $smokeDir | Out-Null
+try {
+    $tablePath = Join-Path $smokeDir "items.parquet"
+    $readRequest = [ordered]@{
+        id = "read"
+        op = "read_table"
+        path = $sample.FullName
+        output_path = $tablePath
+    } | ConvertTo-Json -Compress
+    $requests = @('{"id":"ping","op":"ping"}', $readRequest) -join "`n"
+    $responses = $requests | & $sidecar 2>$null
+    $responseText = ($responses | Out-String)
+    if ($responseText -notmatch '"ready"\s*:\s*true') {
+        throw "Installed sidecar did not answer ping: $responseText"
+    }
+    if ($responseText -notmatch '"row_count"') {
+        throw "Installed sidecar did not read the bundled sample: $responseText"
+    }
+    if (-not (Test-Path $tablePath)) {
+        throw "Installed sidecar did not write the sample Parquet table"
+    }
+}
+finally {
+    Remove-Item $smokeDir -Recurse -Force -ErrorAction SilentlyContinue
+}
+
 Write-Host "Launching installed app..."
 $app = Start-Process -FilePath $exe.FullName -WorkingDirectory $installDir -PassThru
 $ready = $false
@@ -45,7 +80,7 @@ for ($i = 0; $i -lt 120; $i++) {
     Start-Sleep -Milliseconds 500
     $app.Refresh()
     if ($app.HasExited) { throw "Installed app exited before its window was ready" }
-    if ($app.MainWindowTitle -like "M3 Data Cleanser*") {
+    if ($app.MainWindowTitle -like "M3 Migration Workbench*" -or $app.MainWindowTitle -like "M3 Data Cleanser*") {
         $ready = $true
         break
     }
@@ -56,6 +91,7 @@ Write-Host "App ready: $($app.MainWindowTitle)"
 Write-Host "Executable: $($exe.FullName)"
 Write-Host "Sidecar: $sidecar"
 Write-Host "Sample: $($sample.FullName)"
+Write-Host "Target catalogue: $($targetCatalogue.FullName)"
 
 $app.CloseMainWindow() | Out-Null
 Start-Sleep -Seconds 2
@@ -67,4 +103,4 @@ Write-Host "Uninstalling silently..."
 $uninstall = Start-Process -FilePath $uninstaller -ArgumentList "/S" -Wait -PassThru
 if ($uninstall.ExitCode -ne 0) { throw "Uninstaller exited with code $($uninstall.ExitCode)" }
 
-Write-Host "Phase 1 install/launch/uninstall smoke test passed."
+Write-Host "Packaging install/launch/uninstall smoke test passed."

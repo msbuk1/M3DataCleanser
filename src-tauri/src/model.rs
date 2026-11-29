@@ -8,9 +8,20 @@ pub struct AdapterRequest {
     pub output_path: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReadTableResult {
     pub table_path: String,
+    pub row_count: u64,
+    pub raw_row_count: u64,
+    pub column_count: u64,
+    #[serde(default)]
+    pub source_type: Option<String>,
+    #[serde(default)]
+    pub encoding: Option<String>,
+    #[serde(default)]
+    pub delimiter: Option<String>,
+    #[serde(default)]
+    pub sheet: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -23,7 +34,7 @@ pub struct AdapterResponse {
     pub error: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct ColumnInfo {
     pub name: String,
     pub dtype: String,
