@@ -159,6 +159,68 @@ def test_apply_plan_reads_parquet_and_writes_cleaned_issues_and_trace(tmp_path: 
         assert cleaned.is_file()
         assert issues.is_file()
         assert trace.is_file()
+        import pandas as pd
+
+        issue_frame = pd.read_parquet(issues)
+        trim_issue = issue_frame[issue_frame["field"] == "ITNO"].iloc[0]
+        assert trim_issue["before"] == "  A  "
+        assert trim_issue["after"] == "A"
+    finally:
+        stop(process)
+
+
+def test_export_validation_writes_ready_and_errors_files(tmp_path: Path):
+    clean = tmp_path / "clean.parquet"
+    issues = tmp_path / "issues.parquet"
+    ready = tmp_path / "M3_READY_source.csv"
+    errors = tmp_path / "ERRORS_source.xlsx"
+    import pandas as pd
+
+    pd.DataFrame({"src_row": [0], "ITNO": ["001"]}).to_parquet(clean, index=False)
+    pd.DataFrame(
+        {
+            "kind": ["bad_code"],
+            "severity": ["error"],
+            "stage": ["check"],
+            "row": [0],
+            "field": ["ITNO"],
+            "before": ["001"],
+            "after": [None],
+            "message": ["not in ITNO"],
+            "target": ["MMS200_Basic"],
+        }
+    ).to_parquet(issues, index=False)
+
+    process = start_adapter()
+    try:
+        result = send(
+            process,
+            {
+                "id": "export",
+                "op": "export_validation",
+                "path": "",
+                "payload": {
+                    "clean_path": str(clean),
+                    "issues_path": str(issues),
+                    "ready_path": str(ready),
+                    "errors_path": str(errors),
+                    "metadata": {
+                        "target_id": "MMS200_Basic",
+                        "source_sha256": "abc",
+                        "plan_version": 1,
+                        "mapping_version": 1,
+                        "company": "001",
+                        "division": None,
+                        "metadata_source": "template",
+                    },
+                },
+            },
+        )
+        assert result["ok"] is True
+        assert result["result"]["ready_rows"] == 1
+        assert result["result"]["error_rows"] == 1
+        assert ready.is_file()
+        assert errors.is_file()
     finally:
         stop(process)
 

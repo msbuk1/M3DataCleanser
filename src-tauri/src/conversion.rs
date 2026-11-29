@@ -50,6 +50,20 @@ pub struct ConversionCoverage {
     pub over_length_values: Vec<String>,
 }
 
+pub(crate) fn domain_for_field(field: &str) -> Option<&'static str> {
+    match field.to_uppercase().as_str() {
+        "CSCD" | "COUNTRY" => Some("country"),
+        "CUCD" | "CURRENCY" => Some("currency"),
+        "UNMS" | "UOM" => Some("uom"),
+        "STAT" | "STATUS" => Some("status"),
+        "TEPY" | "PAY_TERM" => Some("payment"),
+        "FACI" => Some("faci"),
+        "WHLO" => Some("whlo"),
+        "ACCOUNT_TYPE" => Some("account"),
+        _ => None,
+    }
+}
+
 pub(crate) fn normalize_key(value: &str) -> String {
     value
         .chars()

@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 use uuid::Uuid;
 
+use crate::customer::CustomerIdentityPolicy;
 use crate::targets::{self, TargetSummary};
 
 pub(crate) const MANIFEST_FILE: &str = "project.json";
@@ -64,6 +65,11 @@ pub struct ProjectManifest {
     pub created_at: u64,
     pub updated_at: u64,
     pub tenant: Option<TenantBinding>,
+    /// Offline company selection when no tenant binding exists yet.
+    #[serde(default)]
+    pub company: Option<String>,
+    #[serde(default)]
+    pub customer_identity: Option<CustomerIdentityPolicy>,
     pub target_runs: Vec<TargetRun>,
 }
 
@@ -110,6 +116,8 @@ impl Project {
                 created_at: now,
                 updated_at: now,
                 tenant: None,
+                company: None,
+                customer_identity: None,
                 target_runs: Vec::new(),
             },
         };
@@ -209,6 +217,41 @@ impl Project {
             .find(|run| run.id == run_id)
             .ok_or_else(|| "That target run is not part of the open project.".to_string())?;
         run.source = Some(source);
+        run.status = "in-progress".into();
+        run.updated_at = now;
+        self.manifest.updated_at = now;
+        self.write_manifest()
+    }
+
+    pub fn customer_identity(&self) -> Option<&CustomerIdentityPolicy> {
+        self.manifest.customer_identity.as_ref()
+    }
+
+    pub fn set_customer_identity(&mut self, policy: Option<CustomerIdentityPolicy>) -> Result<(), String> {
+        self.manifest.customer_identity = policy;
+        self.manifest.updated_at = now_secs();
+        self.write_manifest()
+    }
+
+    pub fn company(&self) -> Option<&str> {
+        self.manifest.company.as_deref()
+    }
+
+    pub fn set_context(
+        &mut self,
+        run_id: &str,
+        company: Option<String>,
+        division: Option<String>,
+    ) -> Result<(), String> {
+        let now = now_secs();
+        self.manifest.company = company.filter(|value| !value.trim().is_empty());
+        let run = self
+            .manifest
+            .target_runs
+            .iter_mut()
+            .find(|run| run.id == run_id)
+            .ok_or_else(|| "That target run is not part of the open project.".to_string())?;
+        run.division = division.filter(|value| !value.trim().is_empty());
         run.status = "in-progress".into();
         run.updated_at = now;
         self.manifest.updated_at = now;
@@ -351,6 +394,31 @@ pub fn project_current(state: State<'_, ProjectState>) -> Option<ProjectSnapshot
 }
 
 #[tauri::command]
+pub fn project_set_context(
+    state: State<'_, ProjectState>,
+    target_run_id: String,
+    company: Option<String>,
+    division: Option<String>,
+) -> Result<ProjectSnapshot, String> {
+    let clean = |value: Option<String>| {
+        value
+            .map(|value| value.trim().to_uppercase())
+            .filter(|value| !value.is_empty())
+    };
+    let company = clean(company);
+    let division = clean(division);
+    for value in [&company, &division].into_iter().flatten() {
+        if value.chars().count() > 3 {
+            return Err("Company and division codes must be at most 3 characters.".into());
+        }
+    }
+    let mut guard = state.0.lock().unwrap_or_else(|error| error.into_inner());
+    let project = guard.as_mut().ok_or("No project is open.")?;
+    project.set_context(&target_run_id, company, division)?;
+    Ok(project.snapshot())
+}
+
+#[tauri::command]
 pub fn project_add_target(
     app: AppHandle,
     state: State<'_, ProjectState>,
@@ -429,6 +497,22 @@ mod tests {
         project.add_target(&target()).expect("first target");
         let error = project.add_target(&target()).expect_err("duplicate must fail");
         assert!(error.contains("already in this project"));
+        fs::remove_dir_all(folder).expect("clean temp project");
+    }
+
+    #[test]
+    fn context_is_project_company_and_per_run_division() {
+        let folder = temp_folder();
+        let mut project = Project::create(&folder, "Context").expect("create project");
+        project.add_target(&target()).expect("add target");
+        let run_id = project.manifest.target_runs[0].id.clone();
+
+        project
+            .set_context(&run_id, Some("001".into()), Some("002".into()))
+            .expect("context");
+
+        assert_eq!(project.company(), Some("001"));
+        assert_eq!(project.target_run(&run_id).unwrap().division.as_deref(), Some("002"));
         fs::remove_dir_all(folder).expect("clean temp project");
     }
 

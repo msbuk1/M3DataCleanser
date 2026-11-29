@@ -1,8 +1,11 @@
 mod adapter;
+mod contract;
 mod conversion;
+mod customer;
 mod inspection;
 #[cfg(debug_assertions)]
 mod ionapi_prototype;
+mod mapping;
 mod model;
 mod plan;
 mod profile;
@@ -11,6 +14,7 @@ mod settings;
 mod source;
 mod table_page;
 mod targets;
+mod validation;
 
 use std::path::PathBuf;
 
@@ -117,6 +121,17 @@ pub fn run() {
             conversion::conversion_coverage,
             conversion::conversion_import_csv,
             conversion::conversion_delete_custom,
+            contract::target_contract,
+            customer::customer_policy_get,
+            customer::customer_policy_save,
+            project::project_set_context,
+            mapping::mapping_get,
+            mapping::mapping_suggest,
+            mapping::mapping_save,
+            validation::validation_get,
+            validation::validation_apply,
+            validation::validation_issues,
+            validation::validation_export,
             inspect_csv,
             inspect_sample,
             ionapi_prototype::prototype_load_ionapi,
@@ -155,7 +170,18 @@ pub fn run() {
         conversion::conversion_list,
         conversion::conversion_coverage,
         conversion::conversion_import_csv,
-        conversion::conversion_delete_custom
+        conversion::conversion_delete_custom,
+        contract::target_contract,
+        customer::customer_policy_get,
+        customer::customer_policy_save,
+        project::project_set_context,
+        mapping::mapping_get,
+        mapping::mapping_suggest,
+        mapping::mapping_save,
+        validation::validation_get,
+        validation::validation_apply,
+        validation::validation_issues,
+        validation::validation_export
     ]);
 
     builder

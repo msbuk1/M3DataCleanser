@@ -26,6 +26,8 @@ try {
         --specpath $build `
         --hidden-import openpyxl `
         --hidden-import recipes `
+        --hidden-import export `
+        --hidden-import pyarrow `
         --exclude-module PySide6 `
         --exclude-module PyQt5 `
         --exclude-module PyQt6 `

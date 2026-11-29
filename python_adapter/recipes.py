@@ -12,8 +12,11 @@ import re
 from pathlib import Path
 
 import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
 
 SRC_ROW = "src_row"
+RECIPE_VERSION = "copy-fix-2"
 TABLE_OPS = {"drop_duplicates"}
 LEGACY_OPS = {
     "trim",
@@ -366,7 +369,7 @@ def apply_step(
     if op in {"map_codes", "lookup"} and _table_for(params, tables) is None:
         return frame, [_skipped(step, "conversion table missing - skipped")], []
 
-    before = frame[column].astype(str)
+    before = frame[column].astype(str).copy()
     try:
         if op == "trim":
             frame, issues = op_trim(frame, column, params)
@@ -555,6 +558,7 @@ def run_plan(
         trace[SRC_ROW] = trace[SRC_ROW].astype("int64")
 
     return {
+        "recipe_version": RECIPE_VERSION,
         "rows_before": rows_before,
         "rows_after": len(frame),
         "changed": sum(summary["changed"] for summary in summaries),
@@ -582,13 +586,26 @@ def write_issues(issues: list[dict], path: Path) -> None:
         "after",
         "message",
     ]
-    frame = pd.DataFrame(issues, columns=columns)
-    frame["row"] = pd.array(frame["row"], dtype="Int64")
-    frame.to_parquet(path, index=False, engine="pyarrow")
+    table = pa.table(
+        {
+            column: pa.array(
+                [issue.get(column) for issue in issues],
+                type=pa.int64() if column == "row" else pa.string(),
+            )
+            for column in columns
+        }
+    )
+    pq.write_table(table, path)
 
 
 def write_trace(trace: pd.DataFrame, path: Path) -> None:
-    trace.to_parquet(path, index=False, engine="pyarrow")
+    table = pa.Table.from_pandas(trace, preserve_index=False)
+    pq.write_table(table, path)
+
+
+def write_table(frame: pd.DataFrame, path: Path) -> None:
+    table = pa.Table.from_pandas(frame, preserve_index=False)
+    pq.write_table(table, path)
 
 
 def write_trace_meta(meta: dict, path: Path) -> None:

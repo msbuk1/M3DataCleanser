@@ -261,6 +261,8 @@ Each slice is end-to-end: domain, persistence, UI, and tests. Slices can be deve
 
 ### Slice 4 — Mapping and validation
 
+**Status:** locally implemented and exercised through the Tauri app; see `docs/slice4-results.md`. The approval gate and warning acknowledgement land in Slice 8; this slice reports blocking and allows review export.
+
 **Outcome:** A consultant maps source columns to MI input fields, sees blocking issues tied to `src_row`, and exports the familiar ERRORS workbook plus an Audit sheet.
 
 **Build**
@@ -548,5 +550,5 @@ Each slice is end-to-end: domain, persistence, UI, and tests. Slices can be deve
 1. Slice 1 is locally implemented and packaged; see `docs/slice1-results.md`. Clean-VM, WebView2-absent, and signing checks remain in Slice 10.
 2. Slice 2 is locally implemented; see `docs/slice2-results.md`. Source intake, raw profiling, paging, and hash/relink are green.
 3. Slice 3 is locally implemented; see `docs/slice3-results.md`. The plan, recipes, conversion tables, column trace, and plan cache are green.
-4. Start Slice 4: mapping and validation against the MI contract, with the shared golden fixture harness extended to issues and exports.
-5. Keep `/prototype/connection` development-only; it is not the release shell.
+4. Slice 4 is locally implemented; see `docs/slice4-results.md`. Mapping, context, customer identity, validation, ERRORS/Audit export, and the Reference contract browser are green.
+5. Start Slice 5: the migration set, load order, staleness, and cross-target checks. Keep `/prototype/connection` development-only; it is not the release shell.

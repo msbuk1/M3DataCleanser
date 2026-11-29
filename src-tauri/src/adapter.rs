@@ -10,7 +10,9 @@ use tauri_plugin_shell::process::CommandEvent;
 use tokio::sync::{mpsc, oneshot};
 use uuid::Uuid;
 
-use crate::model::{AdapterRequest, AdapterResponse, PlanApplyResult, ReadTableResult};
+use crate::model::{
+    AdapterRequest, AdapterResponse, PlanApplyResult, ReadTableResult, ValidationExportFiles,
+};
 
 fn take_line(buffer: &mut Vec<u8>) -> Option<String> {
     let position = buffer.iter().position(|byte| *byte == b'\n')?;
@@ -167,6 +169,24 @@ pub async fn apply_plan(
     let value = send_client(client, id, request).await?;
     serde_json::from_value::<PlanApplyResult>(value)
         .map_err(|error| format!("Python adapter returned an invalid plan result: {error}"))
+}
+
+pub async fn export_validation(
+    app: &AppHandle,
+    state: &WorkerState,
+    payload: Value,
+) -> Result<ValidationExportFiles, String> {
+    let id = Uuid::new_v4().to_string();
+    let request = AdapterRequest {
+        id: id.clone(),
+        op: "export_validation".into(),
+        path: String::new(),
+        output_path: None,
+        payload: Some(payload),
+    };
+    let value = send_client(state.client(app)?, id, request).await?;
+    serde_json::from_value::<ValidationExportFiles>(value)
+        .map_err(|error| format!("Python adapter returned an invalid export result: {error}"))
 }
 
 async fn send_client(

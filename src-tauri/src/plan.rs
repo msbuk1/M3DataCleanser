@@ -17,7 +17,7 @@ use crate::table_page;
 
 const SCHEMA_VERSION: u32 = 1;
 const PLAN_DIR: &str = "plans";
-const CACHE_VERSION: u32 = 3;
+const CACHE_VERSION: u32 = 8;
 const MAX_STEPS: usize = 200;
 
 fn default_enabled() -> bool {
@@ -136,7 +136,7 @@ fn run_id_is_safe(run_id: &str) -> bool {
             .all(|character| character.is_ascii_alphanumeric() || character == '-' || character == '_')
 }
 
-fn read_plan(project: &Project, run_id: &str) -> Result<CleansingPlan, String> {
+pub(crate) fn read_plan(project: &Project, run_id: &str) -> Result<CleansingPlan, String> {
     let path = plan_file(project, run_id);
     if !path.is_file() {
         return Ok(CleansingPlan::default());
@@ -455,6 +455,59 @@ pub fn plan_save(
         project: project.snapshot(),
         plan: saved,
     })
+}
+
+pub(crate) async fn ensure_cleaned(
+    app: &AppHandle,
+    project_state: &ProjectState,
+    workers: &WorkerState,
+    target_run_id: &str,
+) -> Result<(CleansingPlan, PlanApplyResult), String> {
+    let run = run_from_state(project_state, target_run_id)?;
+    let source = run
+        .source
+        .clone()
+        .ok_or_else(|| "Add a source to this target first.".to_string())?;
+    let (plan, tables) = plan_and_tables(app, project_state, target_run_id)?;
+    let source_table = source::ready_table(app, workers, &source).await?;
+    let fingerprint = fingerprint(&source.sha256, &plan, &tables)?;
+    let directory = cache_dir(app, &fingerprint)?;
+    let summary_path = directory.join("summary.json");
+    let cleaned_path = directory.join("cleaned.parquet");
+    let issues_path = directory.join("issues.parquet");
+
+    if summary_path.is_file() && cleaned_path.is_file() {
+        if let Ok(bytes) = fs::read(&summary_path) {
+            if let Ok(mut cached) = serde_json::from_slice::<PlanApplyResult>(&bytes) {
+                cached.table_path = cleaned_path.to_string_lossy().into_owned();
+                cached.trace_path = None;
+                cached.trace_stages.clear();
+                return Ok((plan, cached));
+            }
+        }
+    }
+
+    fs::create_dir_all(&directory)
+        .map_err(|error| format!("Could not create the plan cache: {error}"))?;
+    let payload = serde_json::json!({
+        "plan": &plan,
+        "tables": &tables,
+        "issues_path": issues_path.to_string_lossy(),
+    });
+    let result = adapter::apply_plan(
+        app,
+        workers,
+        &source_table,
+        &cleaned_path,
+        payload,
+    )
+    .await?;
+    let mut result = result;
+    result.table_path = cleaned_path.to_string_lossy().into_owned();
+    result.trace_path = None;
+    result.trace_stages.clear();
+    write_json(&summary_path, &result)?;
+    Ok((plan, result))
 }
 
 #[tauri::command]

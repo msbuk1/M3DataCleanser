@@ -130,7 +130,7 @@ pub(crate) fn load_targets_from_dir(directory: &Path) -> Result<Vec<TargetSummar
     Ok(targets)
 }
 
-fn friendly_label(id: &str) -> String {
+pub(crate) fn friendly_label(id: &str) -> String {
     match id {
         "MMS200_Basic" => "MMS200 · Item Basic".to_owned(),
         "MMS200_Fac" => "MMS200 · Item Facility".to_owned(),

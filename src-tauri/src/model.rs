@@ -72,8 +72,19 @@ pub struct TraceStageMeta {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ValidationExportFiles {
+    pub ready_path: String,
+    pub errors_path: String,
+    pub ready_rows: u64,
+    pub error_rows: u64,
+    pub audit_rows: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PlanApplyResult {
     pub table_path: String,
+    #[serde(default)]
+    pub recipe_version: Option<String>,
     #[serde(default)]
     pub trace_path: Option<String>,
     pub rows_before: u64,

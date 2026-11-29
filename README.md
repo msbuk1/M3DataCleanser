@@ -54,7 +54,7 @@ Svelte frontend
   → Rust/Polars paged preview and profile findings
 ```
 
-It proves the cross-language seam and Windows packaging path. It is not yet the full M3 cleansing application. The vertical-slice plan is in `BUILD_PLAN.md`; Slice 1–3 results are in `docs/slice1-results.md`, `docs/slice2-results.md`, and `docs/slice3-results.md`, and packaging history is in `docs/packaging-results.md`.
+It proves the cross-language seam and Windows packaging path. It is not yet the full M3 cleansing application. The vertical-slice plan is in `BUILD_PLAN.md`; Slice 1–4 results are in `docs/slice1-results.md`, `docs/slice2-results.md`, `docs/slice3-results.md`, and `docs/slice4-results.md`, and packaging history is in `docs/packaging-results.md`.
 
 ### Prerequisites
 
@@ -88,6 +88,18 @@ Each target also has an **Open plan** view:
 - source coverage, unmapped values, and over-length target values flagged as **Blocks approval**.
 
 Plans are saved under `<project>/plans/<target-run-id>.json`. Applying a plan writes cleaned Parquet, issues Parquet, and a column trace into the app cache, keyed by source hash, plan version, and conversion tables. The approval gate itself arrives in Slice 8; Slice 3 already surfaces the blocking over-length condition.
+
+Each linked target also has **Map & validate**:
+
+- target contract fields with length, required/key flags, defaults, and code tables;
+- auto-suggested mapping plus manual source-column selection;
+- project company and per-run division, with blocking `missing_context` issues when absent;
+- customer identity policy: explicit CUNO mapping, direct legacy number, or a persisted sequence;
+- validation issues tied to `src_row`, including required blanks, lengths, key spaces/duplicates, code tables, email, and source-column gaps;
+- **Blocks approval** state when any error exists, while review export remains available;
+- `M3_READY_*.csv`, `ERRORS_*.xlsx` with ERRORS and Audit sheets, plus MAPPING/PLAN snapshots.
+
+The **Reference** surface shows the same MI target contracts read-only, and the mapping field inspector links directly to the relevant contract field. Live tenant metadata is still Slice 6.
 
 The development connection/metadata/sample-inspection page is at `/prototype/connection` while `npm run tauri dev` is running. The sample intentionally contains a duplicate key, a blank key, and an overlong description so the Rust validation path is visible.
 
@@ -137,7 +149,8 @@ MI transaction metadata is the contract for validating mapping lengths, required
 - The sidecar is a persistent supervised worker: pandas import cost is paid once.
 - Measured on the prototype machine: a 10,000-row source linked, profiled, and returned its first page in about 183 ms with the sidecar warm. Cold PyInstaller one-file startup was about 5.5 seconds in the earlier prototype.
 - A 10,000-row plan with two actions and a column trace applied in about 2.9 seconds; only the cleaned page and trace page cross the webview.
-- The source sidecar is 60.64 MiB, includes `openpyxl` and the pandas recipes, and contains no PySide/PyQt/Qt modules.
+- The 4-row item fixture produced five blocking validation issues and a review export; the customer fixture produced deterministic direct and sequenced CUNO/YREF/ALCU values.
+- The source sidecar is 60.64 MiB, includes `openpyxl`, the pandas recipes, and the ERRORS/Audit workbook writer, and contains no PySide/PyQt/Qt modules.
 
 ### Tauri checks and packaging
 

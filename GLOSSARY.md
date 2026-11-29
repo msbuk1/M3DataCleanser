@@ -70,6 +70,35 @@ describe the Tauri product; where the two differ, the workbench term is explicit
   by `Targets`. The legacy Python implementation is `app/core/targets.py`; the
   workbench bundles the same catalogue as resources. It is the only reader of
   `templates/`.
+- **Target contract** — the MI program/transaction, keys, field names,
+  descriptions, lengths, required flags, defaults, code tables, and optional
+  rules loaded for one target. Slice 4 uses the bundled template contract as an
+  offline snapshot; live MI metadata arrives in Slice 6.
+- **Mapping** — target field → source column assignments stored per target run.
+  Only mapped fields, target defaults, context, and customer identity fields
+  enter the prepared table.
+- **Prepared table** — the mapped target table after defaults, company/division
+  context, and customer identity have been applied. It still carries `src_row`
+  and is the input to validation and review export.
+- **Validation** — the target-contract checks over the prepared table: required
+  columns/blanks, lengths, key spaces/duplicates, code tables, email, and missing
+  context. Issues retain `src_row` and a target id.
+- **Customer identity policy** — the project-level rule for customer numbers:
+  explicit CUNO mapping, direct legacy number, or a recorded sequence. `YREF`
+  stores the legacy number; `ALCU` mirrors its first ten characters; sequence
+  assignments are retained in `customer-sequence.json`.
+- **Company/division context** — offline `CONO` selected once per project and
+  `DIVI` recorded per target run. Missing context blocks validation. `CONO` and
+  `DIVI` are context-only fields: they are never auto-suggested, saved as
+  source mappings, or taken from source data, so a source column cannot
+  override the project/run context.
+- **Blocks approval** — the validation or conversion state when an error or
+  target-length overflow exists. Review export is still allowed; approval/upload
+  is not.
+- **Review export** — `M3_READY_*.csv` plus `ERRORS_*.xlsx` (ERRORS + Audit
+  sheets) and MAPPING/PLAN snapshots produced before approval. The Audit sheet
+  carries before/after, recipe step, source hash, and plan/mapping/context
+  metadata.
 - **Cross-check** — a structured entry in a template's `cross_checks`:
   `{parent, parent_keys, child_keys}`. Executed by the migration set, never by a
   hardcoded function.

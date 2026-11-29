@@ -52,6 +52,8 @@ try {
     $tablePath = Join-Path $smokeDir "items.parquet"
     $cleanedPath = Join-Path $smokeDir "items-cleaned.parquet"
     $issuesPath = Join-Path $smokeDir "items-issues.parquet"
+    $readyPath = Join-Path $smokeDir "M3_READY_items.csv"
+    $errorsPath = Join-Path $smokeDir "ERRORS_items.xlsx"
     $readRequest = [ordered]@{
         id = "read"
         op = "read_table"
@@ -84,7 +86,27 @@ try {
             }
         }
     } | ConvertTo-Json -Compress -Depth 10
-    $requests = @('{"id":"ping","op":"ping"}', $readRequest, $applyRequest) -join "`n"
+    $exportRequest = [ordered]@{
+        id = "export"
+        op = "export_validation"
+        path = ""
+        payload = [ordered]@{
+            clean_path = $cleanedPath
+            issues_path = $issuesPath
+            ready_path = $readyPath
+            errors_path = $errorsPath
+            metadata = [ordered]@{
+                target_id = "MMS200_Basic"
+                source_sha256 = "smoke"
+                plan_version = 1
+                mapping_version = 1
+                company = "001"
+                division = "001"
+                metadata_source = "template"
+            }
+        }
+    } | ConvertTo-Json -Compress -Depth 10
+    $requests = @('{"id":"ping","op":"ping"}', $readRequest, $applyRequest, $exportRequest) -join "`n"
     $responses = $requests | & $sidecar 2>$null
     $responseText = ($responses | Out-String)
     if ($responseText -notmatch '"ready"\s*:\s*true') {
@@ -96,6 +118,9 @@ try {
     if ($responseText -notmatch '"steps"') {
         throw "Installed sidecar did not apply a plan: $responseText"
     }
+    if ($responseText -notmatch '"ready_path"') {
+        throw "Installed sidecar did not export a review workbook: $responseText"
+    }
     if (-not (Test-Path $tablePath)) {
         throw "Installed sidecar did not write the sample Parquet table"
     }
@@ -104,6 +129,12 @@ try {
     }
     if (-not (Test-Path $issuesPath)) {
         throw "Installed sidecar did not write the issues Parquet table"
+    }
+    if (-not (Test-Path $readyPath)) {
+        throw "Installed sidecar did not write the ready CSV"
+    }
+    if (-not (Test-Path $errorsPath)) {
+        throw "Installed sidecar did not write the ERRORS workbook"
     }
 }
 finally {

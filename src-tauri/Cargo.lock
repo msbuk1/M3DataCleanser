@@ -2621,6 +2621,7 @@ name = "m3-data-cleanser"
 version = "0.1.0"
 dependencies = [
  "polars",
+ "regex",
  "reqwest 0.13.5",
  "serde",
  "serde_json",

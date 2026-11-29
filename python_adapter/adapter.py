@@ -15,9 +15,11 @@ from pathlib import Path
 import pandas as pd
 
 try:
-    from .recipes import run_plan, write_issues, write_trace
+    from .export import export_validation
+    from .recipes import run_plan, write_issues, write_table, write_trace
 except ImportError:  # PyInstaller and direct script execution
-    from recipes import run_plan, write_issues, write_trace
+    from export import export_validation
+    from recipes import run_plan, write_issues, write_table, write_trace
 
 CSV_ENCODINGS = ("utf-8-sig", "cp1252", "latin-1")
 CSV_DELIMITERS = (",", ";", "\t", "|")
@@ -209,7 +211,7 @@ def read_table(path: str, output_path: str) -> dict:
 
     destination = Path(output_path)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    frame.to_parquet(destination, index=False, engine="pyarrow")
+    write_table(frame, destination)
     return {
         "table_path": str(destination),
         "row_count": len(frame),
@@ -245,7 +247,7 @@ def apply_plan(path: str, output_path: str, payload: dict) -> dict:
     cleaned = cleaned[["src_row", *[column for column in cleaned.columns if column != "src_row"]]]
     destination = Path(output_path)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    cleaned.to_parquet(destination, index=False, engine="pyarrow")
+    write_table(cleaned, destination)
 
     if issues_path:
         issues_destination = Path(issues_path)
@@ -261,6 +263,7 @@ def apply_plan(path: str, output_path: str, payload: dict) -> dict:
 
     return {
         "table_path": str(destination),
+        "recipe_version": result.get("recipe_version"),
         "rows_before": result["rows_before"],
         "rows_after": result["rows_after"],
         "changed": result["changed"],
@@ -289,6 +292,9 @@ def handle(request: dict) -> dict:
                 str(request["output_path"]),
                 request.get("payload") or {},
             )
+            return {"id": request_id, "ok": True, "result": result}
+        if operation == "export_validation":
+            result = export_validation(request.get("payload") or {})
             return {"id": request_id, "ok": True, "result": result}
         raise ValueError(f"unsupported operation: {operation}")
     except Exception as error:

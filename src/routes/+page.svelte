@@ -3,6 +3,7 @@
   import { open } from "@tauri-apps/plugin-dialog";
   import { onMount } from "svelte";
 
+  import MappingPanel from "$lib/MappingPanel.svelte";
   import PlanPanel from "$lib/PlanPanel.svelte";
   import SourcePanel from "$lib/SourcePanel.svelte";
   import type {
@@ -11,6 +12,7 @@
     SourceLinkResult,
     SourceStatus,
     SourceStatusCheck,
+    TargetContract,
     TargetRun,
     TargetSummary,
   } from "$lib/workbench-types";
@@ -56,6 +58,12 @@
   let tauri = $state(false);
   let selectedRunId = $state("");
   let selectedPlanRunId = $state("");
+  let selectedMappingRunId = $state("");
+  let referenceTargetId = $state("");
+  let referenceField = $state("");
+  let referenceContract = $state<TargetContract | null>(null);
+  let referenceQuery = $state("");
+  let referenceLoading = $state(false);
   let sourceStatuses = $state<Record<string, SourceStatus>>({});
 
   let runs = $derived([...(project?.manifest.target_runs ?? [])].sort((a, b) => a.order - b.order));
@@ -64,6 +72,38 @@
   );
   let selectedRun = $derived(runs.find((run) => run.id === selectedRunId) ?? null);
   let selectedPlanRun = $derived(runs.find((run) => run.id === selectedPlanRunId) ?? null);
+  let selectedMappingRun = $derived(runs.find((run) => run.id === selectedMappingRunId) ?? null);
+  let referenceFields = $derived(
+    (referenceContract?.fields ?? []).filter((field) => {
+      const needle = referenceQuery.trim().toLowerCase();
+      if (!needle) return true;
+      return `${field.name} ${field.desc}`.toLowerCase().includes(needle);
+    }),
+  );
+
+  $effect(() => {
+    if (page === "reference" && referenceTargetId) {
+      void loadReference(referenceTargetId);
+    }
+  });
+
+  async function loadReference(targetId: string) {
+    referenceLoading = true;
+    try {
+      referenceContract = await invoke<TargetContract>("target_contract", { targetId });
+    } catch (reason) {
+      error = String(reason);
+    } finally {
+      referenceLoading = false;
+    }
+  }
+
+  function referenceCodeValues(fieldName: string): string {
+    return (
+      referenceContract?.code_columns.find((column) => column.field === fieldName)?.allowed.join(", ") ??
+      "—"
+    );
+  }
 
   $effect(() => {
     if (!availableTargets.some((target) => target.id === selectedTarget)) {
@@ -96,6 +136,10 @@
     } catch {
       // No current project is a valid starting state.
     }
+    if (!referenceTargetId) {
+      referenceTargetId =
+        project?.manifest.target_runs[0]?.target_id ?? targets[0]?.id ?? "";
+    }
     if (project) {
       await checkSources();
     }
@@ -121,6 +165,7 @@
       page = "project";
       selectedRunId = "";
       selectedPlanRunId = "";
+      selectedMappingRunId = "";
       sourceStatuses = {};
       await refreshRecent();
       notice = "Project created.";
@@ -135,6 +180,7 @@
       page = "project";
       selectedRunId = "";
       selectedPlanRunId = "";
+      selectedMappingRunId = "";
       sourceStatuses = {};
       await refreshRecent();
       await checkSources();
@@ -155,6 +201,7 @@
     project = null;
     selectedRunId = "";
     selectedPlanRunId = "";
+    selectedMappingRunId = "";
     sourceStatuses = {};
     notice = "Project closed.";
   }
@@ -224,12 +271,20 @@
 
   function openSource(targetRun: TargetRun) {
     selectedPlanRunId = "";
+    selectedMappingRunId = "";
     selectedRunId = targetRun.id;
   }
 
   function openPlan(targetRun: TargetRun) {
     selectedRunId = "";
+    selectedMappingRunId = "";
     selectedPlanRunId = targetRun.id;
+  }
+
+  function openMapping(targetRun: TargetRun) {
+    selectedRunId = "";
+    selectedPlanRunId = "";
+    selectedMappingRunId = targetRun.id;
   }
 
   function sourceState(targetRun: TargetRun): SourceStatus | null {
@@ -338,6 +393,7 @@
           <div class="project-stats">
             <div><strong>{runs.length}</strong><span>targets</span></div>
             <div><strong>{runs.filter((run) => run.status === "approved").length}</strong><span>approved</span></div>
+            <div><strong>{project.manifest.company ?? "Unset"}</strong><span>company</span></div>
             <div><strong>{project.manifest.tenant ? "Bound" : "Unbound"}</strong><span>tenant</span></div>
           </div>
         </section>
@@ -402,11 +458,14 @@
                   </div>
                   {#if run.source}
                     <div class="target-actions">
-                      <button class="target-open action" onclick={() => openSource(run)} disabled={busy}>
-                        {sourceState(run)?.state === "ok" || !sourceState(run) ? "Open source" : "Review source"}
+                      <button class="target-open action" title="Open the raw source" onclick={() => openSource(run)} disabled={busy}>
+                        {sourceState(run)?.state === "ok" || !sourceState(run) ? "Source" : "Review"}
                       </button>
-                      <button class="target-open plan" onclick={() => openPlan(run)} disabled={busy}>
-                        Open plan
+                      <button class="target-open plan" title="Open the cleansing plan" onclick={() => openPlan(run)} disabled={busy}>
+                        Plan
+                      </button>
+                      <button class="target-open map" title="Map fields and validate" onclick={() => openMapping(run)} disabled={busy}>
+                        Map &amp; validate
                       </button>
                     </div>
                   {:else}
@@ -465,10 +524,66 @@
     {:else if page === "reference"}
       <section class="surface-head">
         <p class="eyebrow">REFERENCE</p>
-        <h1>Read-only reference</h1>
-        <p>Metadata and record lookup live here. Configuration and credentials stay in Settings.</p>
+        <h1>MI target contracts</h1>
+        <p>Read-only field metadata from the curated catalogue. Live MI metadata arrives in Slice 6; this offline snapshot cannot approve or upload.</p>
       </section>
-      <div class="surface-grid">
+
+      <div class="reference-toolbar">
+        <select bind:value={referenceTargetId} aria-label="Reference target">
+          {#each targets as target}
+            <option value={target.id}>{target.label}</option>
+          {/each}
+        </select>
+        <input bind:value={referenceQuery} placeholder="Filter fields…" aria-label="Filter reference fields" />
+        {#if referenceContract}
+          <span class="reference-meta">
+            {referenceContract.mi_program} / {referenceContract.transaction}
+            <span class="dot">·</span>{referenceContract.entity}
+            <span class="dot">·</span>{referenceContract.fields.length} fields
+            <span class="dot">·</span>{referenceContract.metadata_source}
+          </span>
+        {/if}
+      </div>
+
+      {#if referenceLoading}
+        <div class="empty"><strong>Loading contract…</strong></div>
+      {:else if referenceContract}
+        <div class="reference-table-wrap">
+          <table class="reference-table">
+            <thead>
+              <tr>
+                <th>Field</th>
+                <th>Description</th>
+                <th class="num">Len</th>
+                <th>Req</th>
+                <th>Key</th>
+                <th>Default</th>
+                <th>Code table</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each referenceFields as field}
+                <tr
+                  class:highlight={referenceField === field.name}
+                  onclick={() => (referenceField = field.name)}
+                >
+                  <td><strong>{field.name}</strong></td>
+                  <td>{field.desc || "—"}</td>
+                  <td class="num">{field.len ?? "—"}</td>
+                  <td>{field.required ? "Yes" : "No"}</td>
+                  <td>{referenceContract.keys.includes(field.name) ? "Yes" : "No"}</td>
+                  <td>{referenceContract.defaults[field.name] ?? "—"}</td>
+                  <td class="codes">{referenceCodeValues(field.name)}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      {:else}
+        <div class="empty"><strong>Select a target.</strong></div>
+      {/if}
+
+      <div class="surface-grid reference-surfaces">
         {#each referenceCards as card}
           <article class="surface-card">
             <div class="surface-card-head">
@@ -532,6 +647,24 @@
       onclose={() => (selectedPlanRunId = "")}
       onproject={(snapshot) => (project = snapshot)}
       onnotice={(message) => (notice = message)}
+    />
+  {/if}
+
+  {#if selectedMappingRun}
+    <MappingPanel
+      run={selectedMappingRun}
+      target={targetFor(selectedMappingRun)}
+      company={project?.manifest.company ?? ""}
+      sourceStatus={sourceState(selectedMappingRun)}
+      onclose={() => (selectedMappingRunId = "")}
+      onproject={(snapshot) => (project = snapshot)}
+      onnotice={(message) => (notice = message)}
+      onreference={(targetId, field) => {
+        selectedMappingRunId = "";
+        referenceTargetId = targetId;
+        referenceField = field;
+        page = "reference";
+      }}
     />
   {/if}
 </div>
@@ -1123,7 +1256,7 @@
   }
   .target-actions {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: 0.8fr 0.8fr 1.4fr;
     gap: 4px;
     margin-top: 9px;
   }
@@ -1138,6 +1271,16 @@
   }
   .target-open.plan:hover:not(:disabled) {
     background: #1d4ed8;
+  }
+  .target-open.map {
+    border-style: solid;
+    border-color: #bfdbfe;
+    color: #1d4ed8;
+    background: #eff6ff;
+  }
+  .target-open.map:hover:not(:disabled) {
+    border-color: #60a5fa;
+    background: #dbeafe;
   }
   .source-warn {
     color: #b45309;
@@ -1171,6 +1314,90 @@
     color: #64748b;
     font-size: 12px;
     line-height: 1.6;
+  }
+  .reference-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 14px;
+  }
+  .reference-toolbar select,
+  .reference-toolbar input {
+    padding: 7px 9px;
+    border: 1px solid #dce4ef;
+    border-radius: 7px;
+    font-size: 10px;
+  }
+  .reference-toolbar select {
+    min-width: 190px;
+  }
+  .reference-toolbar input {
+    min-width: 180px;
+  }
+  .reference-meta {
+    color: #64748b;
+    font-size: 9px;
+  }
+  .reference-table-wrap {
+    max-height: 390px;
+    margin-top: 10px;
+    overflow: auto;
+    border: 1px solid #dce4ef;
+    border-radius: 9px;
+    background: #fff;
+  }
+  .reference-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 9px;
+  }
+  .reference-table th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 6px 8px;
+    border-bottom: 1px solid #e2e8f0;
+    color: #64748b;
+    background: #f8fafc;
+    font-size: 7px;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-align: left;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .reference-table td {
+    padding: 5px 8px;
+    border-top: 1px solid #eef2f7;
+    color: #475569;
+    vertical-align: top;
+  }
+  .reference-table tr {
+    cursor: pointer;
+  }
+  .reference-table tr:hover td {
+    background: #fbfdff;
+  }
+  .reference-table tr.highlight td {
+    background: #f0f7ff;
+  }
+  .reference-table strong {
+    color: #172033;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 9px;
+  }
+  .reference-table td.codes {
+    max-width: 220px;
+    overflow: hidden;
+    color: #3730a3;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 8px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .reference-surfaces {
+    margin-top: 16px;
   }
   .surface-grid {
     display: grid;

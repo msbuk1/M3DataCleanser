@@ -14,6 +14,13 @@ export type SourceRef = {
 
 export type TenantBinding = { host: string; tenant: string; company: string };
 
+export type CustomerIdentityPolicy = {
+  mode: "explicit" | "direct" | "sequence" | string;
+  legacy_column: string | null;
+  sequence_start: number | null;
+  sequence_prefix: string | null;
+};
+
 export type TargetRun = {
   id: string;
   target_id: string;
@@ -33,6 +40,8 @@ export type ProjectManifest = {
   created_at: number;
   updated_at: number;
   tenant: TenantBinding | null;
+  company: string | null;
+  customer_identity: CustomerIdentityPolicy | null;
   target_runs: TargetRun[];
 };
 
@@ -258,4 +267,104 @@ export type ConversionCoverage = {
   target_length: number | null;
   unmapped_values: string[];
   over_length_values: string[];
+};
+
+export type TargetField = {
+  name: string;
+  desc: string;
+  len: number | null;
+  type: string;
+  required: boolean;
+  rule: string | null;
+};
+
+export type TargetCodeColumn = { field: string; allowed: string[] };
+
+export type TargetContract = {
+  id: string;
+  label: string;
+  entity: string;
+  mi_program: string;
+  transaction: string;
+  order: number;
+  keys: string[];
+  fields: TargetField[];
+  defaults: Record<string, string>;
+  code_columns: TargetCodeColumn[];
+  autonumber: boolean;
+  legacy_map: Record<string, string>;
+  source_doc: string;
+  metadata_source: string;
+};
+
+export type Mapping = {
+  schema_version: number;
+  version: number;
+  updated_at: number;
+  notes: string;
+  mappings: Record<string, string>;
+};
+
+export type MappingSaveResult = { project: ProjectSnapshot; mapping: Mapping };
+
+export type ValidationIssue = {
+  kind: string;
+  severity: "error" | "warn" | "note" | string;
+  stage: string;
+  row: number | null;
+  field: string;
+  before: string | null;
+  after: string | null;
+  message: string;
+  target: string;
+};
+
+export type ValidationSummary = {
+  target_id: string;
+  target_label: string;
+  entity: string;
+  metadata_source: string;
+  rows: number;
+  mapped_fields: number;
+  required_fields: number;
+  required_mapped: number;
+  errors: number;
+  warnings: number;
+  notes: number;
+  total_issues: number;
+  blocking: boolean;
+  recipe_changes: number;
+  recipe_removed: number;
+  recipe_skipped: number;
+  source_sha256: string;
+  plan_version: number;
+  mapping_version: number;
+  contract_hash: string;
+  company: string | null;
+  division: string | null;
+  customer_policy: string | null;
+  validated_at: number;
+};
+
+export type ValidationSnapshot = {
+  summary: ValidationSummary | null;
+  stale: boolean;
+};
+
+export type ValidationResult = {
+  project: ProjectSnapshot;
+  summary: ValidationSummary;
+  issues: ValidationIssue[];
+};
+
+export type ValidationPage = {
+  total_rows: number;
+  offset: number;
+  limit: number;
+  issues: ValidationIssue[];
+};
+
+export type ValidationExportResult = {
+  files: string[];
+  blocking: boolean;
 };

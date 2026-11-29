@@ -315,6 +315,33 @@ def test_trace_captures_raw_and_each_applied_step_and_survives_dedupe():
     assert [stage["removed"] for stage in result["trace_stages"]] == [0, 0, 0, 1]
 
 
+def test_parquet_loaded_frame_keeps_raw_before_values_in_issues(tmp_path):
+    source = pd.DataFrame({"src_row": [0], "ITNO": ["  A001  "]})
+    path = tmp_path / "source.parquet"
+    source.to_parquet(path, index=False)
+    loaded = pd.read_parquet(path)
+
+    result = run_plan(
+        loaded,
+        {
+            "version": 1,
+            "steps": [
+                {
+                    "id": "s1",
+                    "op": "trim",
+                    "column": "ITNO",
+                    "params": {"mode": "both"},
+                    "enabled": True,
+                }
+            ],
+        },
+    )
+
+    assert result["frame"]["ITNO"].tolist() == ["A001"]
+    assert result["issues"][0]["before"] == "  A001  "
+    assert result["issues"][0]["after"] == "A001"
+
+
 def test_disabled_steps_have_the_same_summary_shape():
     frame = pd.DataFrame({"src_row": [0], "ITNO": ["A"]})
     result = run_plan(
