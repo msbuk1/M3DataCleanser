@@ -21,9 +21,10 @@
     onclose: () => void;
     onproject: (project: ProjectSnapshot) => void;
     onnotice: (message: string) => void;
+    mode?: "modal" | "page";
   };
 
-  let { run, target, status, onclose, onproject, onnotice }: Props = $props();
+  let { run, target, status, onclose, onproject, onnotice, mode = "modal" }: Props = $props();
 
   const PAGE_SIZE = 50;
 
@@ -221,10 +222,17 @@
   }
 </script>
 
-<div class="overlay">
-  <button class="scrim" aria-label="Close source panel" onclick={onclose}></button>
+<div class={mode === "page" ? "page-shell" : "overlay"}>
+  {#if mode === "modal"}
+    <button class="scrim" aria-label="Close source panel" onclick={onclose}></button>
+  {/if}
 
-  <div class="panel" role="dialog" aria-modal="true" aria-label={`Source for ${run.label}`}>
+  <div
+    class={mode === "page" ? "panel page" : "panel"}
+    role={mode === "page" ? "region" : "dialog"}
+    aria-modal={mode === "modal" ? "true" : undefined}
+    aria-label={`Source for ${run.label}`}
+  >
     <header class="panel-head">
       <div>
         <p class="eyebrow">TARGET SOURCE</p>
@@ -241,7 +249,12 @@
         {:else}
           <button class="primary" onclick={linkSource} disabled={busy}>Add source</button>
         {/if}
-        <button class="close" aria-label="Close" onclick={onclose}>×</button>
+        <button
+          class="close"
+          class:back={mode === "page"}
+          aria-label={mode === "page" ? "Back to project" : "Close"}
+          onclick={onclose}
+        >{mode === "page" ? "← Project" : "×"}</button>
       </div>
     </header>
 
@@ -460,13 +473,31 @@
     background: #fff;
     box-shadow: 0 24px 70px rgba(15, 23, 42, 0.28);
   }
+  .page-shell {
+    display: block;
+    height: 100%;
+    padding: 0;
+  }
+  .panel.page {
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
   .panel-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: flex-start;
     justify-content: space-between;
     gap: 18px;
     padding: 18px 20px 14px;
     border-bottom: 1px solid #e2e8f0;
+  }
+  .panel-head > div:first-child {
+    min-width: 0;
   }
   .eyebrow {
     margin: 0 0 5px;
@@ -492,7 +523,9 @@
   }
   .head-actions {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
+    justify-content: flex-end;
     gap: 6px;
   }
   .primary,
@@ -556,6 +589,15 @@
     background: transparent;
     font-size: 19px;
     line-height: 1;
+  }
+  .close.back {
+    width: auto;
+    min-width: 92px;
+    padding: 0 10px;
+    color: #1d4ed8;
+    background: #eff6ff;
+    font-size: 10px;
+    font-weight: 750;
   }
   .close:hover {
     color: #172033;

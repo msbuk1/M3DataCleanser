@@ -56,6 +56,8 @@ Svelte frontend
 
 It proves the cross-language seam and Windows packaging path. It is not yet the full M3 cleansing application. The vertical-slice plan is in `BUILD_PLAN.md`; Slice 1–6 results are in `docs/slice1-results.md`, `docs/slice2-results.md`, `docs/slice3-results.md`, `docs/slice4-results.md`, `docs/slice5-results.md`, and `docs/slice6-results.md`, and packaging history is in `docs/packaging-results.md`.
 
+Use the **Text** control in the top bar to scale the whole workbench (100–175%); the choice is remembered. The window starts maximized, and Source, Plan, Map & validate, and Approve & upload open as full-page workspace tabs, not floating dialogs. See `docs/ui-workspace-results.md`.
+
 ### Prerequisites
 
 - Windows 10/11 x64

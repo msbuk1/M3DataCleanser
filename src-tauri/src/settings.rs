@@ -88,6 +88,16 @@ fn now_secs() -> u64 {
 }
 
 #[tauri::command]
+pub fn ui_set_zoom(window: tauri::WebviewWindow, scale: f64) -> Result<(), String> {
+    if !(0.75..=2.0).contains(&scale) {
+        return Err("Display size must be between 75% and 200%.".into());
+    }
+    window
+        .set_zoom(scale)
+        .map_err(|error| format!("Could not change the display size: {error}"))
+}
+
+#[tauri::command]
 pub fn recent_projects(app: AppHandle) -> Result<Vec<RecentProject>, String> {
     recent(&app)
 }

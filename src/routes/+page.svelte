@@ -22,6 +22,10 @@
   } from "$lib/workbench-types";
 
   type Surface = "project" | "reference" | "settings";
+  type WorkspaceKind = "source" | "plan" | "mapping" | "approval";
+  type ActiveWorkspace = { kind: WorkspaceKind; run: TargetRun };
+
+  const ZOOM_KEY = "m3mw.uiZoom";
 
   const referenceCards = [
     {
@@ -64,6 +68,7 @@
   let selectedPlanRunId = $state("");
   let selectedMappingRunId = $state("");
   let selectedApprovalRunId = $state("");
+  let uiZoom = $state("1.25");
   let referenceTargetId = $state("");
   let referenceField = $state("");
   let referenceView = $state<TargetContractView | null>(null);
@@ -81,6 +86,17 @@
   let selectedPlanRun = $derived(runs.find((run) => run.id === selectedPlanRunId) ?? null);
   let selectedMappingRun = $derived(runs.find((run) => run.id === selectedMappingRunId) ?? null);
   let selectedApprovalRun = $derived(runs.find((run) => run.id === selectedApprovalRunId) ?? null);
+  let activePanel = $derived<ActiveWorkspace | null>(
+    selectedRun
+      ? { kind: "source", run: selectedRun }
+      : selectedPlanRun
+        ? { kind: "plan", run: selectedPlanRun }
+        : selectedMappingRun
+          ? { kind: "mapping", run: selectedMappingRun }
+          : selectedApprovalRun
+            ? { kind: "approval", run: selectedApprovalRun }
+            : null,
+  );
   let referenceFields = $derived(
     (referenceView?.contract.fields ?? []).filter((field) => {
       const needle = referenceQuery.trim().toLowerCase();
@@ -135,13 +151,27 @@
   });
 
   onMount(() => {
+    const saved = localStorage.getItem(ZOOM_KEY);
+    if (saved && ["1", "1.15", "1.25", "1.5", "1.75"].includes(saved)) {
+      uiZoom = saved;
+    }
     tauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
     if (!tauri) {
       error = "This workbench shell runs inside Tauri. Start it with npm run tauri dev.";
       return;
     }
+    void applyZoom();
     void load();
   });
+
+  async function applyZoom() {
+    try {
+      await invoke("ui_set_zoom", { scale: Number(uiZoom) });
+      localStorage.setItem(ZOOM_KEY, uiZoom);
+    } catch (reason) {
+      error = String(reason);
+    }
+  }
 
   async function load() {
     try {
@@ -351,6 +381,33 @@
     }
   }
 
+  function clearWorkspace() {
+    selectedRunId = "";
+    selectedPlanRunId = "";
+    selectedMappingRunId = "";
+    selectedApprovalRunId = "";
+  }
+
+  function showSurface(surface: Surface) {
+    clearWorkspace();
+    page = surface;
+  }
+
+  function closeWorkspace() {
+    clearWorkspace();
+    page = "project";
+  }
+
+  function workspaceLabel(panel: ActiveWorkspace): string {
+    const labels: Record<WorkspaceKind, string> = {
+      source: "Source",
+      plan: "Plan",
+      mapping: "Map & validate",
+      approval: "Approve & upload",
+    };
+    return labels[panel.kind];
+  }
+
   async function checkMigrationSet() {
     checkingSet = true;
     error = "";
@@ -458,12 +515,29 @@
     </div>
 
     <nav class="nav" aria-label="Workbench sections">
-      <button class:active={page === "project"} onclick={() => (page = "project")}>Project</button>
-      <button class:active={page === "reference"} onclick={() => (page = "reference")}>Reference</button>
-      <button class:active={page === "settings"} onclick={() => (page = "settings")}>Settings</button>
+      <button class:active={page === "project" && !activePanel} onclick={() => showSurface("project")}>Project</button>
+      <button class:active={page === "reference" && !activePanel} onclick={() => showSurface("reference")}>Reference</button>
+      <button class:active={page === "settings" && !activePanel} onclick={() => showSurface("settings")}>Settings</button>
+      {#if activePanel}
+        <span class="nav-workspace" title={`${workspaceLabel(activePanel)} · ${activePanel.run.label}`}>
+          <span class="nav-workspace-label">{workspaceLabel(activePanel)}</span>
+          <span class="nav-workspace-run">{activePanel.run.label}</span>
+          <button class="nav-workspace-close" aria-label="Close workspace" onclick={closeWorkspace}>×</button>
+        </span>
+      {/if}
     </nav>
 
     <div class="context">
+      <label class="zoom-control" title="Text size">
+        <span>Text</span>
+        <select bind:value={uiZoom} onchange={applyZoom} disabled={busy} aria-label="Text size">
+          <option value="1">100%</option>
+          <option value="1.15">115%</option>
+          <option value="1.25">125%</option>
+          <option value="1.5">150%</option>
+          <option value="1.75">175%</option>
+        </select>
+      </label>
       {#if project}
         <span class="context-item"><small>Project</small><strong>{project.manifest.name}</strong></span>
         <span class="context-item"><small>Tenant</small><strong>{project.manifest.tenant ? project.manifest.tenant.tenant : "Not connected"}</strong></span>
@@ -482,8 +556,69 @@
     <div class="banner notice">{notice}</div>
   {/if}
 
-  <main class="body">
-    {#if page === "project"}
+  <main class="body" class:workspace={activePanel !== null}>
+    {#if activePanel}
+      {#if activePanel.kind === "source"}
+        <SourcePanel
+          run={activePanel.run}
+          target={targetFor(activePanel.run)}
+          status={sourceState(activePanel.run)}
+          mode="page"
+          onclose={closeWorkspace}
+          onproject={(snapshot) => {
+            project = snapshot;
+            void checkSources();
+            void loadMigrationSet();
+          }}
+          onnotice={(message) => (notice = message)}
+        />
+      {:else if activePanel.kind === "plan"}
+        <PlanPanel
+          run={activePanel.run}
+          target={targetFor(activePanel.run)}
+          sourceStatus={sourceState(activePanel.run)}
+          mode="page"
+          onclose={closeWorkspace}
+          onproject={(snapshot) => {
+            project = snapshot;
+            void loadMigrationSet();
+          }}
+          onnotice={(message) => (notice = message)}
+        />
+      {:else if activePanel.kind === "mapping"}
+        <MappingPanel
+          run={activePanel.run}
+          target={targetFor(activePanel.run)}
+          company={project?.manifest.company ?? ""}
+          boundCompany={project?.manifest.tenant?.company ?? null}
+          sourceStatus={sourceState(activePanel.run)}
+          mode="page"
+          onclose={closeWorkspace}
+          onproject={(snapshot) => {
+            project = snapshot;
+            void loadMigrationSet();
+          }}
+          onnotice={(message) => (notice = message)}
+          onreference={(targetId, field) => {
+            clearWorkspace();
+            referenceTargetId = targetId;
+            referenceField = field;
+            page = "reference";
+          }}
+        />
+      {:else if activePanel.kind === "approval"}
+        <ApprovalPanel
+          run={activePanel.run}
+          mode="page"
+          onclose={closeWorkspace}
+          onproject={(snapshot) => {
+            project = snapshot;
+            void loadMigrationSet();
+          }}
+          onnotice={(message) => (notice = message)}
+        />
+      {/if}
+    {:else if page === "project"}
       {#if project}
         <section class="project-head">
           <div class="project-title">
@@ -765,69 +900,6 @@
       {/if}
     {/if}
   </main>
-
-  {#if selectedRun}
-    <SourcePanel
-      run={selectedRun}
-      target={targetFor(selectedRun)}
-      status={sourceState(selectedRun)}
-      onclose={() => (selectedRunId = "")}
-      onproject={(snapshot) => {
-        project = snapshot;
-        void checkSources();
-        void loadMigrationSet();
-      }}
-      onnotice={(message) => (notice = message)}
-    />
-  {/if}
-
-  {#if selectedPlanRun}
-    <PlanPanel
-      run={selectedPlanRun}
-      target={targetFor(selectedPlanRun)}
-      sourceStatus={sourceState(selectedPlanRun)}
-      onclose={() => (selectedPlanRunId = "")}
-      onproject={(snapshot) => {
-        project = snapshot;
-        void loadMigrationSet();
-      }}
-      onnotice={(message) => (notice = message)}
-    />
-  {/if}
-
-  {#if selectedMappingRun}
-    <MappingPanel
-      run={selectedMappingRun}
-      target={targetFor(selectedMappingRun)}
-      company={project?.manifest.company ?? ""}
-      boundCompany={project?.manifest.tenant?.company ?? null}
-      sourceStatus={sourceState(selectedMappingRun)}
-      onclose={() => (selectedMappingRunId = "")}
-      onproject={(snapshot) => {
-        project = snapshot;
-        void loadMigrationSet();
-      }}
-      onnotice={(message) => (notice = message)}
-      onreference={(targetId, field) => {
-        selectedMappingRunId = "";
-        referenceTargetId = targetId;
-        referenceField = field;
-        page = "reference";
-      }}
-    />
-  {/if}
-
-  {#if selectedApprovalRun}
-    <ApprovalPanel
-      run={selectedApprovalRun}
-      onclose={() => (selectedApprovalRunId = "")}
-      onproject={(snapshot) => {
-        project = snapshot;
-        void loadMigrationSet();
-      }}
-      onnotice={(message) => (notice = message)}
-    />
-  {/if}
 </div>
 
 <style>
@@ -855,16 +927,20 @@
     opacity: 0.55;
   }
   .shell {
+    display: flex;
+    flex-direction: column;
     min-height: 100vh;
     overflow-x: hidden;
     background: #f3f6fb;
   }
   .topbar {
     display: flex;
+    flex-wrap: wrap;
+    align-content: center;
     align-items: center;
-    gap: 26px;
+    gap: 6px 26px;
     min-height: 64px;
-    padding: 0 26px;
+    padding: 6px 26px;
     border-bottom: 1px solid #dce4ef;
     background: #fff;
   }
@@ -901,6 +977,7 @@
   }
   .nav {
     display: flex;
+    flex-wrap: wrap;
     align-self: stretch;
     gap: 2px;
   }
@@ -920,6 +997,43 @@
   .nav button.active {
     border-bottom-color: #2563eb;
     color: #1d4ed8;
+  }
+  .nav-workspace {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    overflow: hidden;
+    max-width: min(360px, 42vw);
+    padding: 0 10px;
+    border-bottom: 2px solid #2563eb;
+    color: #1d4ed8;
+    background: #eff6ff;
+    font-size: 11px;
+    font-weight: 700;
+  }
+  .nav-workspace-label {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+  .nav-workspace-run {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    max-width: 190px;
+    color: #64748b;
+    font-size: 9px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .nav-workspace-close {
+    flex: 0 0 auto;
+    padding: 0 2px !important;
+    border: 0;
+    color: #1d4ed8;
+    background: transparent;
+    font-size: 15px;
+    line-height: 1;
   }
   .context {
     display: flex;
@@ -945,6 +1059,24 @@
     font-size: 10px;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .zoom-control {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    color: #64748b;
+    font-size: 9px;
+    font-weight: 700;
+    text-transform: uppercase;
+  }
+  .zoom-control select {
+    padding: 4px 6px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    color: #0f172a;
+    background: #fff;
+    font-size: 10px;
+    font-weight: 600;
   }
   .status-pill,
   .planned {
@@ -1031,6 +1163,12 @@
     max-width: 1240px;
     margin: 0 auto;
     padding: 28px 32px 60px;
+  }
+  .body.workspace {
+    flex: 1;
+    min-height: 0;
+    max-width: none;
+    padding: 0;
   }
   .eyebrow {
     margin: 0 0 6px;
@@ -1684,10 +1822,31 @@
       display: none;
     }
   }
+  @media (max-width: 1200px) {
+    .topbar {
+      gap: 6px 12px;
+      padding: 6px 14px;
+    }
+    .brand {
+      min-width: auto;
+    }
+    .brand > div {
+      display: none;
+    }
+    .nav button {
+      padding: 0 9px;
+    }
+    .zoom-control > span {
+      display: none;
+    }
+    .context {
+      gap: 8px;
+    }
+  }
   @media (max-width: 1050px) {
     .topbar {
-      gap: 14px;
-      padding: 0 18px;
+      gap: 6px 14px;
+      padding: 6px 18px;
     }
     .brand {
       min-width: 160px;
@@ -1703,6 +1862,10 @@
   @media (max-width: 900px) {
     .target-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .context {
+      flex-basis: 100%;
+      justify-content: flex-end;
     }
   }
   @media (max-width: 760px) {

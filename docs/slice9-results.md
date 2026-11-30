@@ -129,8 +129,8 @@ would use a dedicated integration user.
 - `python -m pytest`: unchanged legacy suite.
 - Installer rebuilt and smoke-tested:
   - Artifact: `src-tauri/target/release/bundle/nsis/M3 Migration Workbench_0.1.0_x64-setup.exe`
-  - Size: 69,885,158 bytes (66.65 MiB)
-  - SHA-256: `76F304CAA0923A3C943535B7A33B2A218E96014D33EA07F776B5D22A7138C69D`
+  - Size: 69,884,333 bytes (66.65 MiB)
+  - SHA-256: `ABC9063B9F2A4E0E5EC6058337149ED65A81DD576B6AFDD733025566E170ECC0`
   - Bundled sidecar unchanged at 63,584,996 bytes (60.64 MiB).
   - `scripts/smoke-installed.ps1` passed: silent install, installed sidecar
     ping/read/apply/export, installed app window ready, silent uninstall.

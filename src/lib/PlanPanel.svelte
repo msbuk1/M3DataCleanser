@@ -27,9 +27,18 @@
     onclose: () => void;
     onproject: (project: ProjectSnapshot) => void;
     onnotice: (message: string) => void;
+    mode?: "modal" | "page";
   };
 
-  let { run, target, sourceStatus, onclose, onproject, onnotice }: Props = $props();
+  let {
+    run,
+    target,
+    sourceStatus,
+    onclose,
+    onproject,
+    onnotice,
+    mode = "modal",
+  }: Props = $props();
 
   type ActionMeta = {
     op: string;
@@ -642,9 +651,16 @@
 
 </script>
 
-<div class="overlay">
-  <button class="scrim" aria-label="Close plan panel" onclick={closePanel}></button>
-  <div class="panel" role="dialog" aria-modal="true" aria-label={`Cleansing plan for ${run.label}`}>
+<div class={mode === "page" ? "page-shell" : "overlay"}>
+  {#if mode === "modal"}
+    <button class="scrim" aria-label="Close plan panel" onclick={closePanel}></button>
+  {/if}
+  <div
+    class={mode === "page" ? "panel page" : "panel"}
+    role={mode === "page" ? "region" : "dialog"}
+    aria-modal={mode === "modal" ? "true" : undefined}
+    aria-label={`Cleansing plan for ${run.label}`}
+  >
     <header class="head">
       <div class="head-copy">
         <p class="eyebrow">CLEANSING PLAN</p>
@@ -665,7 +681,12 @@
         <button class="primary" onclick={() => applyPlan()} disabled={busy || applying || sourceStale}>
           {applying ? "Applying…" : "Apply plan"}
         </button>
-        <button class="close" aria-label="Close" onclick={closePanel}>×</button>
+        <button
+          class="close"
+          class:back={mode === "page"}
+          aria-label={mode === "page" ? "Back to project" : "Close"}
+          onclick={closePanel}
+        >{mode === "page" ? "← Project" : "×"}</button>
       </div>
     </header>
 
@@ -1154,13 +1175,32 @@
     background: #fff;
     box-shadow: 0 24px 70px rgba(15, 23, 42, 0.3);
   }
+  .page-shell {
+    display: block;
+    height: 100%;
+    padding: 0;
+  }
+  .panel.page {
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
   .head {
     display: flex;
+    flex-wrap: wrap;
     align-items: flex-start;
     justify-content: space-between;
     gap: 16px;
     padding: 15px 18px 12px;
     border-bottom: 1px solid #e2e8f0;
+  }
+  .head > div:first-child,
+  .head-copy {
+    min-width: 0;
   }
   .eyebrow {
     margin: 0 0 4px;
@@ -1195,7 +1235,9 @@
   }
   .head-actions {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
+    justify-content: flex-end;
     gap: 6px;
   }
   .primary,
@@ -1253,6 +1295,15 @@
   .close:hover {
     color: #172033;
     background: #f1f5f9;
+  }
+  .close.back {
+    width: auto;
+    min-width: 92px;
+    padding: 0 10px;
+    color: #1d4ed8;
+    background: #eff6ff;
+    font-size: 10px;
+    font-weight: 750;
   }
   button:disabled {
     cursor: default;
