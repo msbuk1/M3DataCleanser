@@ -1077,6 +1077,15 @@ impl ConnectionState {
             .clone()
     }
 
+    pub(crate) fn authenticated_user(&self) -> Option<String> {
+        self.inner
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .user
+            .as_ref()
+            .and_then(|user| user.user_id.clone())
+    }
+
     fn replace_config(&self, config: IonApiConfig, summary: IonConnectionSummary) {
         let mut inner = self.inner.lock().unwrap_or_else(|error| error.into_inner());
         inner.config = Some(config);

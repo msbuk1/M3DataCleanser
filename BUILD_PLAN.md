@@ -380,6 +380,8 @@ Each slice is end-to-end: domain, persistence, UI, and tests. Slices can be deve
 
 **Outcome:** A consultant generates an EVS100-compatible CSV for a target, reviews the evidence, approves the exact run, and can see why an approval was invalidated.
 
+**Status:** locally implemented, packaged, and verified live against the test project; see `docs/slice8-results.md`. Upload and EVS100 handoff remain Slice 9.
+
 **Build**
 
 - EVS100 CSV generation: exact MI input fields, `<prefix>-<MIProgram>.<Transaction>.csv`, UTF-8, `yyyymmdd`, `.` decimals, no `src_row`, no app metadata, size/row ceilings.
@@ -557,4 +559,5 @@ Each slice is end-to-end: domain, persistence, UI, and tests. Slices can be deve
 4. Slice 4 is locally implemented; see `docs/slice4-results.md`. Mapping, context, customer identity, validation, ERRORS/Audit export, and the Reference contract browser are green.
 5. Slice 5 is locally implemented; see `docs/slice5-results.md`. The migration-set canvas, load order, dependency checks, staleness, and explicit target removal are green.
 6. Slice 6 is verified live through interactive SSO; see `docs/slice6-results.md`. CRS610 and MMS200 returned live MI input snapshots, session restore and 401/403 handling are fixed, and the scoped offline cache is in place. The release Settings panel owns interactive sign-in; `/prototype/connection` remains a legacy development tool. Backend-service parity still needs an administrator-provided credential.
-7. Start Slice 7 (read-only M3 record lookup) when the tenant read transactions are confirmed. Keep the approval gate in Slice 8 and upload in Slice 9.
+7. Slice 7 (read-only M3 record lookup) remains tenant-gated until the read transactions are confirmed.
+8. Slice 8 is locally implemented, packaged, and verified live; see `docs/slice8-results.md`. Slice 9 (upload, EVS100 handoff, explicit cleanup) is next; it depends on the approved file and the tenant file-API confirmations.

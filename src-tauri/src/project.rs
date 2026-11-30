@@ -461,7 +461,7 @@ impl Project {
         self.folder.join(MANIFEST_FILE)
     }
 
-    fn evidence_dir(&self) -> PathBuf {
+    pub(crate) fn evidence_dir(&self) -> PathBuf {
         self.folder.join(EVIDENCE_DIR)
     }
 

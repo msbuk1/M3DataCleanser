@@ -3,6 +3,7 @@
   import { open } from "@tauri-apps/plugin-dialog";
   import { onMount } from "svelte";
 
+  import ApprovalPanel from "$lib/ApprovalPanel.svelte";
   import MappingPanel from "$lib/MappingPanel.svelte";
   import MigrationSet from "$lib/MigrationSet.svelte";
   import PlanPanel from "$lib/PlanPanel.svelte";
@@ -62,6 +63,7 @@
   let selectedRunId = $state("");
   let selectedPlanRunId = $state("");
   let selectedMappingRunId = $state("");
+  let selectedApprovalRunId = $state("");
   let referenceTargetId = $state("");
   let referenceField = $state("");
   let referenceView = $state<TargetContractView | null>(null);
@@ -78,6 +80,7 @@
   let selectedRun = $derived(runs.find((run) => run.id === selectedRunId) ?? null);
   let selectedPlanRun = $derived(runs.find((run) => run.id === selectedPlanRunId) ?? null);
   let selectedMappingRun = $derived(runs.find((run) => run.id === selectedMappingRunId) ?? null);
+  let selectedApprovalRun = $derived(runs.find((run) => run.id === selectedApprovalRunId) ?? null);
   let referenceFields = $derived(
     (referenceView?.contract.fields ?? []).filter((field) => {
       const needle = referenceQuery.trim().toLowerCase();
@@ -200,6 +203,7 @@
       selectedRunId = "";
       selectedPlanRunId = "";
       selectedMappingRunId = "";
+      selectedApprovalRunId = "";
       sourceStatuses = {};
       migrationSet = null;
       await refreshRecent();
@@ -216,6 +220,7 @@
       selectedRunId = "";
       selectedPlanRunId = "";
       selectedMappingRunId = "";
+      selectedApprovalRunId = "";
       sourceStatuses = {};
       migrationSet = null;
       await refreshRecent();
@@ -239,6 +244,7 @@
     selectedRunId = "";
     selectedPlanRunId = "";
     selectedMappingRunId = "";
+    selectedApprovalRunId = "";
     sourceStatuses = {};
     migrationSet = null;
     notice = "Project closed.";
@@ -312,19 +318,29 @@
   function openSource(targetRun: TargetRun) {
     selectedPlanRunId = "";
     selectedMappingRunId = "";
+    selectedApprovalRunId = "";
     selectedRunId = targetRun.id;
   }
 
   function openPlan(targetRun: TargetRun) {
     selectedRunId = "";
     selectedMappingRunId = "";
+    selectedApprovalRunId = "";
     selectedPlanRunId = targetRun.id;
   }
 
   function openMapping(targetRun: TargetRun) {
     selectedRunId = "";
     selectedPlanRunId = "";
+    selectedApprovalRunId = "";
     selectedMappingRunId = targetRun.id;
+  }
+
+  function openApproval(targetRun: TargetRun) {
+    selectedRunId = "";
+    selectedPlanRunId = "";
+    selectedMappingRunId = "";
+    selectedApprovalRunId = targetRun.id;
   }
 
   function openFromSet(targetRun: TargetRun) {
@@ -365,6 +381,7 @@
       if (selectedRunId === targetRun.id) selectedRunId = "";
       if (selectedPlanRunId === targetRun.id) selectedPlanRunId = "";
       if (selectedMappingRunId === targetRun.id) selectedMappingRunId = "";
+      if (selectedApprovalRunId === targetRun.id) selectedApprovalRunId = "";
       await checkSources();
       await loadMigrationSet();
       notice = `${targetRun.label} removed from the project.`;
@@ -550,6 +567,9 @@
                       </button>
                       <button class="target-open map" title="Map fields and validate" onclick={() => openMapping(run)} disabled={busy}>
                         Map &amp; validate
+                      </button>
+                      <button class="target-open approve" title="Generate the EVS100 file and approve this run" onclick={() => openApproval(run)} disabled={busy}>
+                        Approve
                       </button>
                     </div>
                   {:else}
@@ -794,6 +814,18 @@
         referenceField = field;
         page = "reference";
       }}
+    />
+  {/if}
+
+  {#if selectedApprovalRun}
+    <ApprovalPanel
+      run={selectedApprovalRun}
+      onclose={() => (selectedApprovalRunId = "")}
+      onproject={(snapshot) => {
+        project = snapshot;
+        void loadMigrationSet();
+      }}
+      onnotice={(message) => (notice = message)}
     />
   {/if}
 </div>
@@ -1390,7 +1422,7 @@
   }
   .target-actions {
     display: grid;
-    grid-template-columns: 0.8fr 0.8fr 1.4fr;
+    grid-template-columns: 0.8fr 0.8fr 1.2fr 0.9fr;
     gap: 4px;
     margin-top: 9px;
   }
@@ -1415,6 +1447,16 @@
   .target-open.map:hover:not(:disabled) {
     border-color: #60a5fa;
     background: #dbeafe;
+  }
+  .target-open.approve {
+    border-style: solid;
+    border-color: #a7f3d0;
+    color: #047857;
+    background: #ecfdf5;
+  }
+  .target-open.approve:hover:not(:disabled) {
+    border-color: #34d399;
+    background: #d1fae5;
   }
   .source-warn {
     color: #b45309;

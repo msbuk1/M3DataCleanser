@@ -170,6 +170,16 @@ describe the Tauri product; where the two differ, the workbench term is explicit
   authorization-code Authorized App. The app opens a sign-in window with an
   ephemeral WebView2 profile, keeps the bearer token in memory, and removes the
   profile when the window closes.
+- **EVS100 CSV** — the deterministic load file generated from the validated
+  target. Its name follows `<free-name>-<MIProgram>.<Transaction>.csv`; it
+  contains the prepared MI field headers and rows, no `src_row`, and `yyyymmdd`
+  dates.
+- **Generation record** — the evidence record for one generated EVS100 CSV:
+  file name, SHA-256, size, rows, source hash, plan/mapping versions, contract
+  hash, metadata snapshot, and validation report hash.
+- **Approval record** — the human approval of one exact generation: approver,
+  authenticated ION user, timestamp, tenant/company/division, all input hashes,
+  validation summary, file hash, execution identity, and trigger mode.
 - **Execution identity** — the identity M3 will attribute an upload or import
   to. It is distinct from the approving human, the operator, and the
   authenticated service account.

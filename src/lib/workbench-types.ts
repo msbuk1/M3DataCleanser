@@ -544,3 +544,86 @@ export type MetadataRefreshResult = {
 };
 
 export type MetadataClearResult = { removed: boolean; removed_files: number };
+
+export type GenerationRecord = {
+  schema_version: number;
+  target_run_id: string;
+  target_id: string;
+  label: string;
+  file_name: string;
+  sha256: string;
+  size_bytes: number;
+  rows: number;
+  columns: string[];
+  generated_at: number;
+  source_sha256: string;
+  plan_version: number;
+  mapping_version: number;
+  contract_hash: string;
+  metadata_source: string;
+  metadata_snapshot_id: string | null;
+  metadata_fetched_at: number | null;
+  company: string | null;
+  division: string | null;
+  validation_report_sha256: string;
+  approval_eligible: boolean;
+  blockers: string[];
+};
+
+export type ApprovalRecord = {
+  schema_version: number;
+  target_run_id: string;
+  target_id: string;
+  label: string;
+  approver: string;
+  authenticated_as: string | null;
+  approved_at: number;
+  note: string;
+  host: string;
+  tenant: string;
+  company: string;
+  division: string | null;
+  source_sha256: string;
+  plan_version: number;
+  mapping_version: number;
+  contract_hash: string;
+  metadata_source: string;
+  metadata_snapshot_id: string;
+  metadata_fetched_at: number | null;
+  validation_report_sha256: string;
+  validation_validated_at: number;
+  validation_errors: number;
+  validation_warnings: number;
+  file_name: string;
+  file_sha256: string;
+  file_size_bytes: number;
+  file_rows: number;
+  execution_identity: string | null;
+  trigger_mode: string;
+};
+
+export type ApprovalStatus = {
+  target_run_id: string;
+  target_id: string;
+  label: string;
+  status: string;
+  can_generate: boolean;
+  can_approve: boolean;
+  generation_blockers: string[];
+  approval_blockers: string[];
+  authenticated_as: string | null;
+  validation: ValidationSummary | null;
+  generation: GenerationRecord | null;
+  approval: ApprovalRecord | null;
+  evidence_dir: string;
+  file_path: string | null;
+};
+
+export type ApprovalResult = {
+  project: ProjectSnapshot;
+  status: ApprovalStatus;
+};
+
+export type EvidenceExportResult = {
+  files: string[];
+};

@@ -6,6 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use polars::prelude::*;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use tauri::{AppHandle, State};
 use uuid::Uuid;
 
@@ -154,6 +155,18 @@ fn summary_path(project: &Project, run_id: &str) -> PathBuf {
 
 pub(crate) fn clean_table_path(project: &Project, run_id: &str) -> PathBuf {
     validation_dir(project, run_id).join("clean.parquet")
+}
+
+pub(crate) fn report_sha256(project: &Project, run_id: &str) -> Result<String, String> {
+    let path = summary_path(project, run_id);
+    let bytes = fs::read(&path)
+        .map_err(|error| format!("Could not read the validation summary: {error}"))?;
+    let digest = Sha256::digest(&bytes);
+    let mut text = String::with_capacity(digest.len() * 2);
+    for byte in digest {
+        text.push_str(&format!("{byte:02x}"));
+    }
+    Ok(text)
 }
 
 pub(crate) fn remove_validation(project: &Project, run_id: &str) -> Result<(), String> {
@@ -470,6 +483,16 @@ fn numeric_problem(value: &str, decimals: Option<u64>) -> Option<String> {
     None
 }
 
+pub(crate) fn is_yyyymmdd(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    if bytes.len() != 8 || !bytes.iter().all(u8::is_ascii_digit) {
+        return false;
+    }
+    let month = value[4..6].parse::<u32>().unwrap_or(0);
+    let day = value[6..8].parse::<u32>().unwrap_or(0);
+    (1..=12).contains(&month) && (1..=31).contains(&day)
+}
+
 fn validate_frame(
     frame: &DataFrame,
     contract: &TargetContract,
@@ -521,6 +544,20 @@ fn validate_frame(
                         &contract.id,
                     ));
                 }
+            }
+            if field.type_name == "date"
+                && !value.trim().is_empty()
+                && !is_yyyymmdd(value.trim())
+            {
+                issues.push(issue(
+                    "bad_format",
+                    "error",
+                    Some(rows[index]),
+                    &field.name,
+                    Some(value.clone()),
+                    "date must be yyyymmdd".into(),
+                    &contract.id,
+                ));
             }
             if contract.metadata_source == "mi" && field.type_name == "number" {
                 if let Some(problem) = numeric_problem(value, field.decimals) {

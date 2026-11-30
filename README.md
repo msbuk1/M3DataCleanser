@@ -128,6 +128,24 @@ MI input metadata from `MRS001MI/LstAdtFieldInf` (`TRTP=I`) is authoritative for
 
 A real tenant refresh can use either a backend-service `.ionapi` or an interactive SSO `.ionapi`. Interactive SSO is now a release option; live CRS610 and MMS200 snapshots were captured with the signed-in user, and the session survives navigation between Project, Reference, and Settings. See `docs/slice6-results.md`.
 
+### Release EVS100 generation and approval
+
+After validation, open the target's **Approve** action:
+
+1. **Generate EVS100 CSV** writes a deterministic file named
+   `M3MW-<target>-<MIProgram>.<Transaction>.csv` with only the prepared MI
+   fields, no `src_row`, and `yyyymmdd` dates.
+2. Review the generation record: rows, size, SHA-256, metadata snapshot, and any
+   blockers.
+3. **Approve this run** binds the exact source, plan, mapping, contract,
+   validation, and file hashes. Template-only metadata, blocking issues, stale
+   validation, a changed source file, or a changed generated file block approval.
+4. **Export evidence** copies the CSV, `evidence.json`, and the validation
+   summary/issues.
+
+Approval is per target run and is invalidated by any input change. EVS100 still
+performs the M3 import; the app never writes M3 business data.
+
 ### Legacy ION API SSO prototype
 
 Development builds also include the original interactive SSO prototype at `/prototype/connection` (linked from Settings only in development):

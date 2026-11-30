@@ -1,4 +1,5 @@
 mod adapter;
+mod approval;
 mod connection;
 mod contract;
 mod conversion;
@@ -149,6 +150,10 @@ pub fn run() {
             validation::validation_export,
             migration::migration_set_get,
             migration::migration_set_check,
+            approval::approval_status,
+            approval::generation_generate,
+            approval::approval_approve,
+            approval::approval_export_evidence,
             inspect_csv,
             inspect_sample,
             ionapi_prototype::prototype_load_ionapi,
@@ -211,7 +216,11 @@ pub fn run() {
         validation::validation_issues,
         validation::validation_export,
         migration::migration_set_get,
-        migration::migration_set_check
+        migration::migration_set_check,
+        approval::approval_status,
+        approval::generation_generate,
+        approval::approval_approve,
+        approval::approval_export_evidence
     ]);
 
     builder
