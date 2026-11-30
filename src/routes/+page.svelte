@@ -568,8 +568,8 @@
                       <button class="target-open map" title="Map fields and validate" onclick={() => openMapping(run)} disabled={busy}>
                         Map &amp; validate
                       </button>
-                      <button class="target-open approve" title="Generate the EVS100 file and approve this run" onclick={() => openApproval(run)} disabled={busy}>
-                        Approve
+                      <button class="target-open approve" title="Generate, approve, upload, and hand off this run" onclick={() => openApproval(run)} disabled={busy}>
+                        Approve &amp; upload
                       </button>
                     </div>
                   {:else}
@@ -1348,6 +1348,10 @@
   .status.approved {
     color: #047857;
     background: #d1fae5;
+  }
+  .status.uploaded {
+    color: #0f766e;
+    background: #ccfbf1;
   }
   .status.validated {
     color: #1d4ed8;

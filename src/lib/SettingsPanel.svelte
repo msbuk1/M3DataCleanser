@@ -326,6 +326,10 @@
 </script>
 
 <div class="settings-panel">
+  {#if localError}
+    <div class="local-error">{localError}</div>
+  {/if}
+
   <article class="card">
     <header>
       <div>
@@ -389,6 +393,10 @@
     {:else}
       <p class="hint">{ssoError || connection?.message || "Tokens are memory-only. Interactive sessions are re-established by signing in again."}</p>
     {/if}
+    <p class="hint">
+      Interactive registrations must use a loopback redirect such as <code>http://localhost:8080</code>.
+      Files with a remote redirect or a custom scheme cannot sign in from this desktop app.
+    </p>
   </article>
 
   <article class="card">
@@ -531,10 +539,6 @@
     </header>
     <p class="muted">A redacted, opt-in support bundle and rotating diagnostics land in Slice 10.</p>
   </article>
-
-  {#if localError}
-    <div class="local-error">{localError}</div>
-  {/if}
 </div>
 
 <style>

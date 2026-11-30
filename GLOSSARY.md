@@ -180,6 +180,23 @@ describe the Tauri product; where the two differ, the workbench term is explicit
 - **Approval record** — the human approval of one exact generation: approver,
   authenticated ION user, timestamp, tenant/company/division, all input hashes,
   validation summary, file hash, execution identity, and trigger mode.
+- **Remote file name** — the EVS100 load-file name used in `FileImport`. It adds
+  a short target-run token to the generated name so separate runs do not collide
+  while keeping the `-<MIProgram>.<Transaction>.csv` suffix.
+- **Upload receipt** — the evidence record for one upload or replace: tenant,
+  company, division, target, local and remote names, hash, size, rows, HTTP
+  status, list metadata, approver, operator, authenticated identity, execution
+  identity, trigger mode, and timestamps.
+- **Cleanup receipt** — the evidence record for one explicit remote delete:
+  the exact file name, recorded hash/size, HTTP status, list metadata before and
+  after, operator, authenticated identity, execution identity, outcome, and
+  timestamp. A failed delete is recorded and the file remains; an unverified
+  delete is recorded as unverified and must be checked in `FileImport`.
+- **EVS100 option 20** — the manual M3 Data Import step that reads a file from
+  `FileImport` and performs the business import. The workbench hands off to this
+  step; it does not claim row-level success.
+- **Operator** — the human performing the upload or cleanup. It is recorded
+  separately from the authenticated ION API identity and from the approver.
 - **Execution identity** — the identity M3 will attribute an upload or import
   to. It is distinct from the approving human, the operator, and the
   authenticated service account.

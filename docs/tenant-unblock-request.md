@@ -6,6 +6,12 @@
 **Purpose:** unblock live verification of Slice 6 (tenant connection + MI metadata)
 and Slice 7 (read-only M3 record lookup).
 
+For the alternate **AgriTST** tenant (`HMWFYQCQWGXQLWNY_TST`), see
+`docs/tenant-agritst-request.md`. The supplied `AgriTST.ionapi` is a
+`Coleman DA Microsoft Teams` app with a remote callback, so the desktop
+loopback SSO flow cannot use it; a new backend-service or loopback registration
+is required.
+
 ## Current status
 
 The two development `.ionapi` files available on this machine
@@ -91,6 +97,79 @@ confirmations. The backend-service app is optional.
 > Please do not send the `.ionapi` secret by email or chat. Place the file in the
 > agreed local or secure-share location and tell us the path; the app reads it
 > locally and remembers only the path.
+>
+> Thank you.
+
+---
+
+## File API request for Slice 9 (upload, handoff, cleanup)
+
+Slice 9 uses the M3 BE Files API:
+
+```text
+https://mingle-ionapi.inforcloudsuite.com/ICSGDENA002_DEV/M3/foundation-rest/file-management/v1
+```
+
+The API is rooted at `MvxFileTransfer`; the workbench uploads only to the
+`FileImport` folder. It uses `POST` to create, `PUT` only after an explicit
+replace confirmation, and `DELETE` only for the explicit cleanup action. It
+never triggers EVS100 automatically.
+
+Please confirm or grant:
+
+1. **Roles** — the signed-in user (`MATBRO25`) or the approved integration user
+   needs `M3BE-FileAdmin` to view, upload, and delete files in
+   `MvxFileTransfer`. `M3BE-FileViewer` is read-only and cannot upload.
+2. **ION API entitlement** — the Authorized App must be allowed to call the M3
+   BE Files API (`M3/foundation-rest/file-management/v1`) in addition to the M3
+   MI API.
+3. **Filename and `409` behavior** — confirm that `POST /file/FileImport/<name>`
+   returns `409` when the name exists, that the existing file is unchanged, and
+   that `PUT /file/FileImport/<name>` is the only supported replace path.
+4. **Retention** — confirm how long files in `MvxFileTransfer/FileImport` are
+   retained for this tenant and whether CFT cloud storage changes that period.
+5. **Execution identity** — confirm the M3 user recorded for an interactive SSO
+   upload and for a backend-service upload. The receipt records the
+   authenticated ION API identity, the human operator, and the approver
+   separately.
+6. **Size and content limits** — confirm the supported upload size and whether
+   `text/csv` is accepted; the release writes at most 10,000 rows and 10 MiB.
+
+The workbench verifies every upload with `GET /files/FileImport`, records the
+list metadata, and never claims row-level success. EVS100 option 20 is run
+manually, and review remains in EVS110 plus the target program (MNS320/CRS420).
+
+**Observed on 2026-11-30:** after interactive sign-in as `MATBRO25`, the list
+request returned **HTTP 403**:
+
+```text
+ION API denied access to M3 BE file transfer. The account needs M3BE-FileAdmin
+on MvxFileTransfer; M3BE-FileViewer is read-only.
+```
+
+No file was created. The check is recorded in the pilot project as
+`evidence/9844345d-d171-4a73-8688-f47bec5f1308/remote-check.json`.
+
+### Copy-paste request for the file API role
+
+> Hello,
+>
+> The M3 Migration Workbench can now upload the approved EVS100 CSV through the
+> M3 BE Files API, but the file-list check for the development tenant
+> `ICSGDENA002_DEV` returned HTTP 403 for the interactive user `MATBRO25`:
+>
+> `ION API denied access to M3 BE file transfer. The account needs
+> M3BE-FileAdmin on MvxFileTransfer; M3BE-FileViewer is read-only.`
+>
+> Please grant `M3BE-FileAdmin` on `MvxFileTransfer` to `MATBRO25` for this
+> development work, or tell us which approved integration user should perform
+> the upload. Please also confirm that the Authorized App is entitled to the M3
+> BE Files API (`M3/foundation-rest/file-management/v1`), that `POST` returns
+> `409` without overwriting an existing file, the CFT retention period for
+> `FileImport`, and the M3 user recorded for interactive-SSO uploads.
+>
+> The workbench only writes to `MvxFileTransfer/FileImport`; it does not write
+> M3 business data through Add/Change MI. EVS100 option 20 remains manual.
 >
 > Thank you.
 

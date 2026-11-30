@@ -122,11 +122,13 @@ The development connection/metadata/sample-inspection page is at `/prototype/con
 4. Refresh MI input metadata for the project targets.
 5. Keep the snapshot for offline preparation or clear the scoped cache explicitly.
 
-The client secret and optional service-account keys stay in the `.ionapi` file and Rust memory. Only the file path and non-secret tenant/client metadata are remembered in the app-local data directory. Access tokens are memory-only; no refresh token is written. Interactive SSO uses an ephemeral WebView2 profile that is removed when the sign-in window closes. The app supports client-credentials files, backend-service files with `saak`/`sask`, and interactive authorization-code registrations.
+The client secret and optional service-account keys stay in the `.ionapi` file and Rust memory. Only the file path and non-secret tenant/client metadata are remembered in the app-local data directory. Access tokens are memory-only; no refresh token is written. Interactive SSO uses an ephemeral WebView2 profile that is removed when the sign-in window closes. The app supports client-credentials files, backend-service files with `saak`/`sask`, and interactive authorization-code registrations. Interactive files must use a loopback redirect (`http://localhost:8080` or `127.0.0.1`); files with a remote redirect or custom scheme are rejected and the reason is shown at the top of Settings.
 
 MI input metadata from `MRS001MI/LstAdtFieldInf` (`TRTP=I`) is authoritative for mapping and validation. Snapshots are immutable and scoped by ION host, tenant, company, division, language, program, transaction, and direction; the content hash in `validation/summary.json` identifies the exact snapshot used. Live `LENG`, `MAND`, `TYPE`, and `FLDP` override the template; template drift and MI `FILE`/`LNTH` lineage are advisory. Clearing the cache falls back to the template and makes prior validation stale. MDP browsing remains development-only and never overrides MI input rules.
 
 A real tenant refresh can use either a backend-service `.ionapi` or an interactive SSO `.ionapi`. Interactive SSO is now a release option; live CRS610 and MMS200 snapshots were captured with the signed-in user, and the session survives navigation between Project, Reference, and Settings. See `docs/slice6-results.md`.
+
+The app is tenant-neutral: the ION host and tenant come from the loaded `.ionapi`, the company from the project binding, and the division from each target run. Tenant names in `docs/` are live-verification evidence, not app defaults or compiled configuration.
 
 ### Release EVS100 generation and approval
 
@@ -145,6 +147,31 @@ After validation, open the target's **Approve** action:
 
 Approval is per target run and is invalidated by any input change. EVS100 still
 performs the M3 import; the app never writes M3 business data.
+
+### Upload, EVS100 handoff, and cleanup
+
+After approval, the same panel shows the upload path:
+
+1. **Upload to FileImport** sends the exact approved CSV with `POST` to the M3
+   BE Files API. The remote name adds a short run token, for example
+   `M3MW-MMS200-Basic-984434-MMS200MI.AddItmBasic.csv`.
+2. The app verifies the upload with a list call and records `upload.json`:
+   tenant, company, division, target, local and remote names, SHA-256, size,
+   rows, HTTP status, list metadata, approver, operator, `authenticated_as`,
+   `execution_identity`, trigger mode, and timestamps.
+3. `409` means the remote file already exists. Nothing is overwritten. Replace
+   requires an explicit confirmation; cleanup is separate and also requires the
+   exact remote file name.
+4. **EVS100 option 20** is the manual handoff. Select the listed `FileImport`
+   file, run the import, and review EVS110 plus the target program (MNS320,
+   CRS420). The app never claims row-level success.
+5. **Delete remote file** is explicit. It deletes, verifies with a list call, and
+   records `cleanup.json`. Closing or forgetting the project never deletes the
+   remote file.
+
+The upload is attributed to the authenticated ION API identity. Interactive SSO
+uses the signed-in consultant; a backend-service credential uses its dedicated
+integration user. The UI shows the identity M3 will record before uploading.
 
 ### Legacy ION API SSO prototype
 

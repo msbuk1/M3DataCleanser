@@ -9,9 +9,10 @@
 
 use std::collections::HashMap;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE};
 use reqwest::redirect::Policy;
@@ -354,16 +355,14 @@ fn parse_ionapi(contents: &str) -> Result<IonApiConfig, String> {
         let redirect = Url::parse(redirect_raw)
             .map_err(|_| "The .ionapi redirect URI is invalid.".to_owned())?;
         if !matches!(redirect.scheme(), "http" | "https") || redirect.host_str().is_none() {
-            return Err(
-                "Interactive sign-in requires an HTTP or HTTPS redirect URI; custom schemes are not supported."
-                    .into(),
-            );
+            return Err(format!(
+                "Interactive sign-in requires an HTTP or HTTPS redirect URI; custom schemes are not supported. The selected file uses {redirect_raw}."
+            ));
         }
         if !is_loopback_host(redirect.host_str().unwrap_or_default()) {
-            return Err(
-                "Interactive sign-in requires a loopback redirect URI (localhost or 127.0.0.1) registered to this desktop app."
-                    .into(),
-            );
+            return Err(format!(
+                "Interactive sign-in requires a loopback redirect URI (localhost or 127.0.0.1) registered to this desktop app. The selected file uses {redirect_raw}."
+            ));
         }
         authorization_url = Some(authorization);
         redirect_uri = Some(redirect);
@@ -448,6 +447,34 @@ fn load_config(path: &Path) -> Result<(IonApiConfig, IonConnectionSummary), Stri
         redirect_uri: config.redirect_uri_raw.clone(),
     };
     Ok((config, summary))
+}
+
+/// Record a credential-load failure without the file contents. This makes a
+/// rejected `.ionapi` visible in support even when Settings is far down the
+/// page. It never records the client secret, service-account keys, or tokens.
+fn record_load_error(app: &AppHandle, path: &Path, error: &str) {
+    let Ok(directory) = app.path().app_local_data_dir() else {
+        return;
+    };
+    if fs::create_dir_all(&directory).is_err() {
+        return;
+    }
+    let at = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or_default();
+    let line = format!(
+        "{at}\t{}\t{}\n",
+        crate::project::display_path(path),
+        error
+    );
+    if let Ok(mut file) = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(directory.join("connection-diagnostics.log"))
+    {
+        let _ = file.write_all(line.as_bytes());
+    }
 }
 
 fn redact(message: String, config: &IonApiConfig) -> String {
@@ -801,6 +828,138 @@ async fn get_json_with_token(token: &AccessToken, url: &Url) -> Result<Value, St
     serde_json::from_slice(&body).map_err(|_| "ION API returned a non-JSON response.".to_owned())
 }
 
+#[derive(Debug, Clone)]
+pub(crate) struct IonHttpResponse {
+    pub status: u16,
+    pub body: Vec<u8>,
+}
+
+fn ion_http_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .redirect(Policy::none())
+        .timeout(Duration::from_secs(120))
+        .build()
+        .map_err(|error| format!("Could not configure the ION API HTTP client: {error}"))
+}
+
+async fn send_ion_http(
+    token: &AccessToken,
+    method: reqwest::Method,
+    url: Url,
+    body: Option<Vec<u8>>,
+    content_type: Option<&str>,
+) -> Result<reqwest::Response, String> {
+    let mut request = ion_http_client()?
+        .request(method, url)
+        .header(ACCEPT, "application/json")
+        .header(AUTHORIZATION, format!("Bearer {}", token.value))
+        .header("x-infor-ionapi-platform", "m3-odin")
+        .header("x-infor-ionapi-source", "m3-migration-workbench");
+    if let Some(content_type) = content_type {
+        request = request.header(CONTENT_TYPE, content_type);
+    }
+    if let Some(body) = body {
+        // Let reqwest calculate Content-Length. Sending it manually truncates
+        // the file on some M3 BE versions.
+        request = request.body(body);
+    }
+    request
+        .send()
+        .await
+        .map_err(|error| format!("Could not reach the ION API: {error}"))
+}
+
+/// Send an ION API request and return the HTTP status and raw body. Unlike
+/// `ion_get_json`, this keeps non-success statuses available to callers that
+/// need to record them, and it supports binary upload bodies.
+pub(crate) async fn ion_http(
+    state: &ConnectionState,
+    method: reqwest::Method,
+    url: Url,
+    body: Option<Vec<u8>>,
+    content_type: Option<&str>,
+) -> Result<IonHttpResponse, String> {
+    let config = loaded_config(state)?;
+    let existing = {
+        let inner = state.inner.lock().unwrap_or_else(|error| error.into_inner());
+        inner.token.clone().filter(AccessToken::valid)
+    };
+    let token = match existing {
+        Some(token) => token,
+        None => {
+            if config.auth_mode.is_interactive() {
+                return Err(
+                    "The interactive ION API session has expired. Sign in again in Settings."
+                        .into(),
+                );
+            }
+            let token = request_token(&config).await?;
+            let mut inner = state.inner.lock().unwrap_or_else(|error| error.into_inner());
+            inner.token = Some(token.clone());
+            token
+        }
+    };
+
+    let mut response = send_ion_http(
+        &token,
+        method.clone(),
+        url.clone(),
+        body.clone(),
+        content_type,
+    )
+    .await?;
+    if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+        if config.auth_mode.is_interactive() {
+            let mut inner = state.inner.lock().unwrap_or_else(|error| error.into_inner());
+            inner.token = None;
+            inner.user = None;
+        } else {
+            let token = request_token(&config).await?;
+            {
+                let mut inner = state.inner.lock().unwrap_or_else(|error| error.into_inner());
+                inner.token = Some(token.clone());
+            }
+            response = send_ion_http(&token, method, url, body, content_type).await?;
+        }
+    }
+    let status = response.status().as_u16();
+    let body = response
+        .bytes()
+        .await
+        .map_err(|error| format!("Could not read the ION API response: {error}"))?
+        .to_vec();
+    Ok(IonHttpResponse { status, body })
+}
+
+/// Build a URL for the M3 Business Engine Files API. The API is rooted at the
+/// `MvxFileTransfer` folder, so `FileImport` is the first path segment.
+pub(crate) fn file_api_url(
+    config: &IonApiConfig,
+    resource: &str,
+    segments: &[&str],
+) -> Result<Url, String> {
+    if !matches!(resource, "file" | "files") {
+        return Err("The M3 BE file API resource is invalid.".into());
+    }
+    let mut path = format!(
+        "{}/{}/M3/foundation-rest/file-management/v1/{resource}",
+        config.host.trim_end_matches('/'),
+        path_encoding(&config.tenant)
+    );
+    for segment in segments {
+        if segment.is_empty()
+            || *segment == "."
+            || *segment == ".."
+            || segment.contains(['/', '\\'])
+        {
+            return Err("The M3 BE file path contains an invalid segment.".into());
+        }
+        path.push('/');
+        path.push_str(&path_encoding(segment));
+    }
+    Url::parse(&path).map_err(|_| "Could not build the M3 BE file API URL.".to_owned())
+}
+
 fn m3_response_error(status: reqwest::StatusCode, body: &[u8]) -> String {
     let detail = serde_json::from_slice::<Value>(body)
         .ok()
@@ -1110,8 +1269,17 @@ pub fn ion_load(
     path: String,
 ) -> Result<IonConnectionSummary, String> {
     close_auth_window(&app, state.inner());
-    let (config, mut summary) = load_config(Path::new(&path))?;
-    write_saved_path(&app, Path::new(&path))?;
+    let (config, mut summary) = match load_config(Path::new(&path)) {
+        Ok(value) => value,
+        Err(error) => {
+            record_load_error(&app, Path::new(&path), &error);
+            return Err(error);
+        }
+    };
+    write_saved_path(&app, Path::new(&path)).map_err(|error| {
+        record_load_error(&app, Path::new(&path), &error);
+        error
+    })?;
     summary.remembered = true;
     state.replace_config(config, summary.clone());
     Ok(summary)
@@ -1171,7 +1339,13 @@ pub fn ion_restore(
             return Ok(status_from_inner(&inner));
         }
     }
-    let (config, summary) = load_config(&path)?;
+    let (config, summary) = match load_config(&path) {
+        Ok(value) => value,
+        Err(error) => {
+            record_load_error(&app, &path, &error);
+            return Err(error);
+        }
+    };
     state.replace_config(config, summary);
     Ok(status_from_inner(
         &state.inner.lock().unwrap_or_else(|error| error.into_inner()),
@@ -1692,6 +1866,33 @@ mod tests {
         assert!(url.path().contains(";divi=002"));
         assert!(url.path().contains(";lanc=GB"));
         assert!(url.query().is_some_and(|query| query.contains("_rid=test")));
+    }
+
+    #[test]
+    fn builds_file_api_urls_and_rejects_path_traversal() {
+        let config = parse_ionapi(CLIENT_IONAPI).expect("config");
+        let file = file_api_url(&config, "file", &["FileImport", "M3MW-test.csv"]).expect("file URL");
+        assert_eq!(
+            file.as_str(),
+            "https://ion.example/TENANT_DEV/M3/foundation-rest/file-management/v1/file/FileImport/M3MW-test.csv"
+        );
+        let list = file_api_url(&config, "files", &["FileImport"]).expect("list URL");
+        assert_eq!(
+            list.as_str(),
+            "https://ion.example/TENANT_DEV/M3/foundation-rest/file-management/v1/files/FileImport"
+        );
+        assert!(file_api_url(&config, "file", &["..", "escape.csv"]).is_err());
+        assert!(file_api_url(&config, "file", &["FileImport/escape.csv"]).is_err());
+        assert!(file_api_url(&config, "file", &[""]).is_err());
+        assert!(file_api_url(&config, "folder", &["FileImport"]).is_err());
+
+        let other = parse_ionapi(&CLIENT_IONAPI.replace("TENANT_DEV", "OTHER_TENANT"))
+            .expect("other tenant");
+        let other_url =
+            file_api_url(&other, "files", &["FileImport"]).expect("other tenant URL");
+        assert!(other_url
+            .path()
+            .starts_with("/OTHER_TENANT/M3/foundation-rest/file-management/v1/files/FileImport"));
     }
 
     #[test]

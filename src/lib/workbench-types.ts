@@ -627,3 +627,123 @@ export type ApprovalResult = {
 export type EvidenceExportResult = {
   files: string[];
 };
+
+export type RemoteFile = {
+  filename: string;
+  lastModified: number;
+  length: number;
+};
+
+export type UploadReceipt = {
+  schema_version: number;
+  action: "upload" | "replace" | string;
+  target_run_id: string;
+  target_id: string;
+  label: string;
+  host: string;
+  tenant: string;
+  company: string;
+  division: string | null;
+  local_file_name: string;
+  remote_file_name: string;
+  sha256: string;
+  size_bytes: number;
+  rows: number;
+  approved_by: string;
+  approved_at: number;
+  operator: string;
+  authenticated_as: string;
+  execution_identity: string;
+  trigger_mode: string;
+  requested_at: number;
+  completed_at: number;
+  http_status: number | null;
+  list_metadata: RemoteFile | null;
+  outcome: "verified" | "conflict" | "uploaded-unverified" | "failed" | string;
+  error: string | null;
+};
+
+export type CleanupReceipt = {
+  schema_version: number;
+  action: "cleanup" | string;
+  target_run_id: string;
+  target_id: string;
+  label: string;
+  host: string;
+  tenant: string;
+  company: string;
+  division: string | null;
+  remote_file_name: string;
+  file_sha256: string;
+  size_bytes: number;
+  rows: number;
+  approved_by: string | null;
+  approved_at: number | null;
+  operator: string;
+  authenticated_as: string;
+  execution_identity: string;
+  trigger_mode: string;
+  requested_at: number;
+  completed_at: number;
+  http_status: number | null;
+  list_metadata: RemoteFile | null;
+  still_listed: boolean;
+  outcome: "deleted" | "already-absent" | "unverified" | "failed" | string;
+  error: string | null;
+};
+
+export type UploadStatus = {
+  target_run_id: string;
+  target_id: string;
+  label: string;
+  approval_status: string;
+  approved: boolean;
+  can_upload: boolean;
+  can_replace: boolean;
+  can_cleanup: boolean;
+  blockers: string[];
+  remote_state: string;
+  remote_file_name: string | null;
+  cleanup_file_name: string | null;
+  local_file_name: string | null;
+  local_file_path: string | null;
+  sha256: string | null;
+  size_bytes: number | null;
+  rows: number | null;
+  host: string | null;
+  tenant: string | null;
+  company: string | null;
+  division: string | null;
+  approved_by: string | null;
+  approved_at: number | null;
+  authenticated_as: string | null;
+  execution_identity: string | null;
+  trigger_mode: string;
+  upload: UploadReceipt | null;
+  cleanup: CleanupReceipt | null;
+};
+
+export type UploadResult = {
+  project: ProjectSnapshot;
+  approval: ApprovalStatus;
+  upload: UploadStatus;
+  receipt: UploadReceipt;
+};
+
+export type CleanupResult = {
+  project: ProjectSnapshot;
+  approval: ApprovalStatus;
+  upload: UploadStatus;
+  receipt: CleanupReceipt;
+};
+
+export type RemoteCheckResult = {
+  target_run_id: string;
+  remote_file_name: string;
+  checked_at: number;
+  exists: boolean;
+  file: RemoteFile | null;
+  list_count: number;
+  http_status: number | null;
+  error: string | null;
+};

@@ -6,9 +6,14 @@
   import type {
     ApprovalResult,
     ApprovalStatus,
+    CleanupResult,
     EvidenceExportResult,
     ProjectSnapshot,
+    RemoteCheckResult,
     TargetRun,
+    UploadReceipt,
+    UploadResult,
+    UploadStatus,
     ValidationSummary,
   } from "$lib/workbench-types";
 
@@ -22,13 +27,21 @@
   let { run, onclose, onproject, onnotice }: Props = $props();
 
   let status = $state<ApprovalStatus | null>(null);
+  let upload = $state<UploadStatus | null>(null);
   let approver = $state("");
   let note = $state("");
+  let operator = $state("");
   let busy = $state("");
   let error = $state("");
   let localNotice = $state("");
+  let remoteCheck = $state<RemoteCheckResult | null>(null);
+  let replaceConfirmed = $state(false);
+  let cleanupConfirmed = $state(false);
+  let cleanupName = $state("");
 
   let validation = $derived<ValidationSummary | null>(status?.validation ?? null);
+  let lastUpload = $derived<UploadReceipt | null>(upload?.upload ?? null);
+  let lastCleanup = $derived(upload?.cleanup ?? null);
 
   onMount(() => {
     void loadStatus();
@@ -39,6 +52,13 @@
     error = "";
     try {
       status = await invoke<ApprovalStatus>("approval_status", { targetRunId: run.id });
+      try {
+        upload = await invoke<UploadStatus>("upload_status", { targetRunId: run.id });
+        if (!operator) operator = upload.authenticated_as ?? "";
+      } catch (reason) {
+        upload = null;
+        error = `Approval evidence loaded, but upload evidence could not be read: ${String(reason)}`;
+      }
     } catch (reason) {
       error = String(reason);
     } finally {
@@ -81,6 +101,133 @@
       onproject(result.project);
       localNotice = `Approved by ${result.status.approval?.approver ?? "the approver"}.`;
       onnotice(localNotice);
+    } catch (reason) {
+      error = String(reason);
+    } finally {
+      busy = "";
+    }
+  }
+
+  async function uploadFile() {
+    busy = "upload";
+    error = "";
+    localNotice = "";
+    remoteCheck = null;
+    try {
+      const result = await invoke<UploadResult>("upload_file", {
+        targetRunId: run.id,
+        operator: operator.trim() || null,
+      });
+      status = result.approval;
+      upload = result.upload;
+      onproject(result.project);
+      if (result.receipt.outcome === "verified") {
+        localNotice = `Uploaded and verified ${result.receipt.remote_file_name} in FileImport.`;
+      } else if (result.receipt.outcome === "conflict") {
+        localNotice =
+          "The remote file already exists. Nothing was overwritten; confirm a replacement or clean up the remote file.";
+      } else {
+        error = result.receipt.error ?? "The upload was not verified.";
+      }
+      onnotice(localNotice || error);
+    } catch (reason) {
+      error = String(reason);
+    } finally {
+      busy = "";
+    }
+  }
+
+  async function replaceRemote() {
+    if (!replaceConfirmed) {
+      error = "Confirm that you understand the remote file will be replaced.";
+      return;
+    }
+    busy = "replace";
+    error = "";
+    localNotice = "";
+    try {
+      const result = await invoke<UploadResult>("upload_replace", {
+        targetRunId: run.id,
+        confirmFileName: upload?.remote_file_name ?? "",
+        confirmReplace: true,
+        operator: operator.trim() || null,
+      });
+      status = result.approval;
+      upload = result.upload;
+      replaceConfirmed = false;
+      remoteCheck = null;
+      onproject(result.project);
+      localNotice =
+        result.receipt.outcome === "verified"
+          ? `Replaced and verified ${result.receipt.remote_file_name}.`
+          : result.receipt.error ?? "The replacement was not verified.";
+      onnotice(localNotice);
+    } catch (reason) {
+      error = String(reason);
+    } finally {
+      busy = "";
+    }
+  }
+
+  async function checkRemote() {
+    busy = "check";
+    error = "";
+    localNotice = "";
+    try {
+      remoteCheck = await invoke<RemoteCheckResult>("upload_check", {
+        targetRunId: run.id,
+      });
+      if (remoteCheck.error) {
+        error = remoteCheck.error;
+        onnotice(remoteCheck.error);
+      } else {
+        localNotice = remoteCheck.exists
+          ? `FileImport lists ${remoteCheck.remote_file_name} (${formatBytes(remoteCheck.file?.length)}).`
+          : `${remoteCheck.remote_file_name} is not listed in FileImport.`;
+        onnotice(localNotice);
+      }
+    } catch (reason) {
+      remoteCheck = null;
+      error = String(reason);
+    } finally {
+      busy = "";
+    }
+  }
+
+  async function cleanupRemote() {
+    if (!cleanupConfirmed) {
+      error = "Confirm that you understand the remote file will be deleted.";
+      return;
+    }
+    if (cleanupName.trim() !== (upload?.cleanup_file_name ?? "")) {
+      error = "Type the exact remote file name before deleting it.";
+      return;
+    }
+    busy = "cleanup";
+    error = "";
+    localNotice = "";
+    try {
+      const result = await invoke<CleanupResult>("upload_cleanup", {
+        targetRunId: run.id,
+        confirmFileName: cleanupName.trim(),
+        operator: operator.trim() || null,
+      });
+      status = result.approval;
+      upload = result.upload;
+      remoteCheck = null;
+      cleanupConfirmed = false;
+      cleanupName = "";
+      onproject(result.project);
+      localNotice =
+        result.receipt.outcome === "deleted"
+          ? `Deleted and verified ${result.receipt.remote_file_name} is no longer in FileImport.`
+          : result.receipt.outcome === "already-absent"
+            ? `${result.receipt.remote_file_name} was already absent; no delete was needed.`
+            : result.receipt.error ?? "The cleanup was not verified.";
+      onnotice(localNotice);
+      if (result.receipt.outcome !== "deleted" && result.receipt.outcome !== "already-absent") {
+        error = localNotice;
+      }
     } catch (reason) {
       error = String(reason);
     } finally {
@@ -131,6 +278,59 @@
     if (value === "review-only") return "warn";
     if (value === "stale" || value === "blocked") return "error";
     return "muted";
+  }
+
+  function uploadStateLabel(value: string | undefined): string {
+    const labels: Record<string, string> = {
+      none: "Not uploaded",
+      verified: "Verified remote",
+      conflict: "Remote conflict",
+      unverified: "Unverified",
+      failed: "Upload failed",
+      cleaned: "Cleaned up",
+      "cleanup-unverified": "Cleanup unverified",
+    };
+    return value ? labels[value] ?? value : "Not uploaded";
+  }
+
+  function uploadStateTone(value: string | undefined): string {
+    if (value === "verified") return "ok";
+    if (value === "cleaned") return "ready";
+    if (value === "conflict" || value === "unverified" || value === "cleanup-unverified" || value === "failed") {
+      return "error";
+    }
+    return "muted";
+  }
+
+  function uploadOutcomeLabel(receipt: UploadReceipt | null): string {
+    if (!receipt) return "";
+    const labels: Record<string, string> = {
+      verified: "Upload verified",
+      conflict: "Upload blocked: file already exists",
+      "uploaded-unverified": "Upload not verified",
+      failed: "Upload failed",
+    };
+    return labels[receipt.outcome] ?? receipt.outcome;
+  }
+
+  function cleanupOutcomeLabel(value: string | undefined): string {
+    const labels: Record<string, string> = {
+      deleted: "Deleted and verified absent",
+      "already-absent": "Already absent at cleanup check",
+      unverified: "Delete not verified",
+      failed: "Cleanup failed",
+    };
+    return value ? labels[value] ?? value : "";
+  }
+
+  function formatEpochMs(value: number | null | undefined): string {
+    if (!value) return "—";
+    return new Date(value).toLocaleString(undefined, {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
   }
 
   function formatTimestamp(seconds: number | null | undefined): string {
@@ -288,6 +488,162 @@
             The signed-in ION user is <strong>{status.authenticated_as}</strong>.
           {/if}
         </p>
+
+        {#if upload}
+          <section class="transfer">
+            <div class="transfer-head">
+              <div>
+                <p class="eyebrow">UPLOAD &amp; HANDOFF</p>
+                <h3>FileImport transfer</h3>
+                <p class="muted">
+                  Only the approved CSV is uploaded. Verification uses the FileImport listing; EVS100 still owns the business import.
+                </p>
+              </div>
+              <span class="badge {uploadStateTone(upload.remote_state)}">{uploadStateLabel(upload.remote_state)}</span>
+            </div>
+
+            <div class="grid transfer-grid">
+              <div class="card">
+                <h4>Target file</h4>
+                <dl class="facts">
+                  <div class="wide"><dt>Remote name</dt><dd class="mono">{upload.remote_file_name ?? "—"}</dd></div>
+                  <div class="wide"><dt>Local evidence file</dt><dd class="mono">{upload.local_file_name ?? "—"}</dd></div>
+                  <div><dt>Rows</dt><dd>{upload.rows ?? "—"}</dd></div>
+                  <div><dt>Size</dt><dd>{formatBytes(upload.size_bytes)}</dd></div>
+                  <div><dt>SHA-256</dt><dd class="mono" title={upload.sha256 ?? ""}>{shortHash(upload.sha256)}</dd></div>
+                  <div><dt>Approved by</dt><dd>{upload.approved_by ?? "—"}</dd></div>
+                  <div><dt>Approved</dt><dd>{formatTimestamp(upload.approved_at)}</dd></div>
+                </dl>
+              </div>
+              <div class="card">
+                <h4>Execution identity</h4>
+                <dl class="facts">
+                  <div><dt>Tenant</dt><dd>{upload.tenant ?? "—"}</dd></div>
+                  <div><dt>Company</dt><dd>{upload.company ?? "—"}</dd></div>
+                  <div><dt>Division</dt><dd>{upload.division ?? "unassigned"}</dd></div>
+                  <div><dt>M3 will record</dt><dd>{upload.authenticated_as ?? "Not signed in"}</dd></div>
+                  <div><dt>Trigger</dt><dd>{upload.trigger_mode}</dd></div>
+                </dl>
+                <p class="identity">
+                  The upload is attributed to the authenticated ION API identity. Interactive SSO uses the signed-in consultant; a backend-service credential uses its dedicated integration user.
+                </p>
+              </div>
+            </div>
+
+            {#if upload.blockers.length > 0}
+              <ul class="blockers">
+                {#each upload.blockers as blocker}
+                  <li>{blocker}</li>
+                {/each}
+              </ul>
+            {/if}
+
+            <div class="transfer-actions">
+              <label class="operator">
+                <span>Operator</span>
+                <input bind:value={operator} placeholder={upload.authenticated_as ?? "Your name"} maxlength="120" />
+              </label>
+              <button class="primary" onclick={uploadFile} disabled={busy !== "" || !upload.can_upload}>
+                {busy === "upload" ? "Uploading…" : "Upload to FileImport"}
+              </button>
+              <button class="secondary" onclick={checkRemote} disabled={busy !== "" || !upload.remote_file_name}>
+                {busy === "check" ? "Checking…" : "Check remote file"}
+              </button>
+            </div>
+
+            {#if remoteCheck}
+              {#if remoteCheck.error}
+                <p class="remote-check absent">
+                  {remoteCheck.http_status !== null ? `HTTP ${remoteCheck.http_status} · ` : ""}{remoteCheck.error}
+                </p>
+              {:else}
+                <p class="remote-check {remoteCheck.exists ? "present" : "absent"}">
+                  {remoteCheck.exists
+                    ? `FileImport lists ${remoteCheck.remote_file_name} · ${formatBytes(remoteCheck.file?.length)} · modified ${formatEpochMs(remoteCheck.file?.lastModified)}`
+                    : `${remoteCheck.remote_file_name} is not listed in FileImport.`}
+                </p>
+              {/if}
+            {/if}
+
+            {#if lastUpload}
+              <div class="receipt {lastUpload.outcome}">
+                <div class="receipt-head">
+                  <strong>{uploadOutcomeLabel(lastUpload)}</strong>
+                  <span>{formatTimestamp(lastUpload.completed_at)}</span>
+                </div>
+                <p>
+                  {lastUpload.action === "replace" ? "Replace" : "Upload"}
+                  {#if lastUpload.http_status !== null}· HTTP {lastUpload.http_status}{/if}
+                  {#if lastUpload.list_metadata}
+                    · listed {lastUpload.list_metadata.filename} ({formatBytes(lastUpload.list_metadata.length)})
+                  {/if}
+                </p>
+                {#if lastUpload.error}<p class="receipt-error">{lastUpload.error}</p>{/if}
+              </div>
+            {/if}
+
+            {#if lastUpload?.outcome === "conflict" || upload.remote_state === "conflict" || (remoteCheck?.exists === true && upload.remote_state !== "verified")}
+              <div class="confirm-row">
+                <label class="check">
+                  <input type="checkbox" bind:checked={replaceConfirmed} />
+                  <span>I understand this replaces the existing remote file.</span>
+                </label>
+                <button class="danger" onclick={replaceRemote} disabled={busy !== "" || !replaceConfirmed || !upload.can_replace}>
+                  {busy === "replace" ? "Replacing…" : "Replace remote file"}
+                </button>
+              </div>
+            {/if}
+
+            <section class="handoff">
+              <h4>EVS100 option 20</h4>
+              <ol>
+                <li>In M3, open <strong>M3 Data Import. Open (EVS100)</strong> and choose option <strong>20</strong>.</li>
+                <li>Select the <strong>FileImport</strong> folder and the exact file <span class="mono">{upload.remote_file_name ?? "—"}</span>.</li>
+                <li>Run the import and confirm M3 accepted the file.</li>
+                <li>Review <strong>EVS110</strong> (import log), <strong>MNS320</strong> (items), and <strong>CRS420</strong> (customers).</li>
+                <li>The workbench does not claim row-level success; EVS100 and M3 own the import result.</li>
+              </ol>
+            </section>
+
+            <section class="cleanup">
+              <h4>Explicit cleanup</h4>
+              <p class="muted">
+                Cleanup is never automatic. Closing the project, forgetting the credential, or archiving the project leaves the remote file. Check EVS110 and the target program before deleting.
+              </p>
+              <div class="cleanup-row">
+                <label class="operator">
+                  <span>Type the exact remote file name</span>
+                  <input bind:value={cleanupName} placeholder={upload.cleanup_file_name ?? ""} maxlength="50" />
+                </label>
+                <label class="check">
+                  <input type="checkbox" bind:checked={cleanupConfirmed} />
+                  <span>I understand this deletes the remote file.</span>
+                </label>
+                <button
+                  class="danger"
+                  onclick={cleanupRemote}
+                  disabled={busy !== "" || !cleanupConfirmed || cleanupName.trim() !== (upload.cleanup_file_name ?? "") || (!upload.can_cleanup && remoteCheck?.exists !== true)}
+                >
+                  {busy === "cleanup" ? "Deleting…" : "Delete remote file"}
+                </button>
+              </div>
+              {#if lastCleanup}
+                <div class="receipt {lastCleanup.outcome}">
+                  <div class="receipt-head">
+                    <strong>{cleanupOutcomeLabel(lastCleanup.outcome)}</strong>
+                    <span>{formatTimestamp(lastCleanup.completed_at)}</span>
+                  </div>
+                  <p>
+                    {lastCleanup.remote_file_name}
+                    {#if lastCleanup.http_status !== null}· HTTP {lastCleanup.http_status}{/if}
+                    {#if lastCleanup.still_listed}· still listed{/if}
+                  </p>
+                  {#if lastCleanup.error}<p class="receipt-error">{lastCleanup.error}</p>{/if}
+                </div>
+              {/if}
+            </section>
+          </section>
+        {/if}
       {/if}
     </div>
   </div>
@@ -556,9 +912,158 @@
     font-size: 8px;
     line-height: 1.5;
   }
+  .transfer {
+    margin-top: 18px;
+    padding-top: 15px;
+    border-top: 1px solid #e2e8f0;
+  }
+  .transfer-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .transfer-head h3 {
+    margin: 0;
+    font-size: 13px;
+  }
+  .transfer-head .eyebrow {
+    margin-bottom: 4px;
+  }
+  .transfer-grid {
+    margin-top: 10px;
+  }
+  .card h4 {
+    margin: 0 0 7px;
+    color: #0f172a;
+    font-size: 10px;
+  }
+  .identity {
+    margin: 8px 0 0;
+    color: #64748b;
+    font-size: 8px;
+    line-height: 1.45;
+  }
+  .transfer-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .operator {
+    min-width: 220px;
+    max-width: 320px;
+  }
+  .remote-check {
+    margin: 10px 0 0;
+    padding: 7px 10px;
+    border-radius: 8px;
+    font-size: 9px;
+  }
+  .remote-check.present {
+    border: 1px solid #bbf7d0;
+    color: #166534;
+    background: #f0fdf4;
+  }
+  .remote-check.absent {
+    border: 1px solid #e2e8f0;
+    color: #475569;
+    background: #f8fafc;
+  }
+  .receipt {
+    margin-top: 10px;
+    padding: 8px 10px;
+    border-left: 3px solid #94a3b8;
+    border-radius: 6px;
+    background: #f8fafc;
+    font-size: 9px;
+  }
+  .receipt.verified,
+  .receipt.deleted {
+    border-left-color: #059669;
+    background: #f0fdf4;
+  }
+  .receipt.conflict,
+  .receipt.failed,
+  .receipt.unverified,
+  .receipt.cleanup-unverified {
+    border-left-color: #dc2626;
+    background: #fef2f2;
+  }
+  .receipt-head {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    color: #0f172a;
+  }
+  .receipt-head span {
+    color: #64748b;
+    font-size: 8px;
+  }
+  .receipt p {
+    margin: 3px 0 0;
+    color: #475569;
+  }
+  .receipt-error {
+    color: #991b1b !important;
+  }
+  .confirm-row,
+  .cleanup-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-top: 10px;
+  }
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: #334155;
+    font-size: 9px;
+  }
+  .check input {
+    width: auto;
+  }
+  .handoff {
+    margin-top: 14px;
+    padding: 10px 12px;
+    border: 1px dashed #cbd5e1;
+    border-radius: 9px;
+    background: #f8fafc;
+  }
+  .handoff ol {
+    margin: 6px 0 0;
+    padding-left: 18px;
+    color: #334155;
+    font-size: 9px;
+    line-height: 1.55;
+  }
+  .cleanup {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px dashed #e2e8f0;
+  }
+  .cleanup h4 {
+    margin: 0 0 4px;
+  }
+  button.danger {
+    border: 0;
+    border-radius: 8px;
+    padding: 8px 12px;
+    color: #fff;
+    background: #b91c1c;
+    font-size: 9px;
+    font-weight: 800;
+  }
   @media (max-width: 640px) {
     .approval-form {
       grid-template-columns: 1fr;
+    }
+    .operator {
+      max-width: none;
+      width: 100%;
     }
   }
 </style>

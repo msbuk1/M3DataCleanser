@@ -407,13 +407,15 @@ Each slice is end-to-end: domain, persistence, UI, and tests. Slices can be deve
 
 **Outcome:** A consultant uploads the approved CSV to `MvxFileTransfer/FileImport`, verifies it, runs EVS100 option 20, and later removes the remote file explicitly.
 
+**Status:** locally implemented, packaged, and smoke-tested. The live `FileImport` list check returned HTTP 403 for `MATBRO25`; upload and cleanup remain live-pending until `M3BE-FileAdmin` or the file-API entitlement is granted. See `docs/slice9-results.md`.
+
 **Build**
 
 - M3 BE Files API client through ION API: list, upload `POST`, replace `PUT` only on explicit confirmation, delete `DELETE`.
 - Unique run-based filename; `409` handling; no silent overwrite; size ceiling and content validation.
 - Upload verification with list metadata (name, last modified, size) and local SHA-256.
 - Upload receipt: tenant/company/division, target, filename/hash/size, HTTP status, list metadata, `approved_by`, `operator`, `authenticated_as`, `execution_identity`, `trigger_mode`, timestamp.
-- Release-1 identity: the app uploads as the dedicated integration user; the consultant runs EVS100 option 20 as themselves. The UI shows “M3 will record this as …” before upload.
+- Release-1 identity: the receipt records the actual ION API identity that performs the upload. A backend-service credential uses the dedicated integration user; interactive SSO uses the signed-in consultant. The UI shows “M3 will record this as …” before upload. The human who runs EVS100 option 20 is recorded as the operator.
 - Manual EVS100 handoff: exact filename, option 20 guidance, EVS110/MNS320/CRS420 review; no claim of row-level success.
 - Explicit cleanup after review: delete and verify; cleanup receipt; no remote deletion on `Forget`, project archive, or project delete.
 - Optional tenant-piloted `EVS100MI/ImportFile` behind an administrator flag; it requires the same approval, shows the execution identity, and records “request accepted”, not “rows imported”.
@@ -427,7 +429,7 @@ Each slice is end-to-end: domain, persistence, UI, and tests. Slices can be deve
 4. **No auto-delete** — `Forget`, archive, and project delete leave the remote file; only the explicit cleanup action deletes. Pass: integration test.
 5. **Cleanup verification** — delete returns `204`, list no longer shows the file, cleanup receipt is recorded; a failed delete is recorded and the file remains.
 6. **Security** — no token/secret/row data in logs; execution identity is visible before upload.
-7. **Execution identity** — the receipt records the integration user for upload and the human for manual EVS100; future `EVS100MI`/direct MI fields are reserved but inactive; direct MI remains out of scope. Pass: receipt fixture + UI check.
+7. **Execution identity** — the receipt records the actual ION API identity for upload (the dedicated integration user for a backend-service credential, or the signed-in consultant for interactive SSO) and the human operator for manual EVS100; future `EVS100MI`/direct MI fields are reserved but inactive; direct MI remains out of scope. Pass: receipt fixture + UI check.
 
 **Out of scope:** automatic reconciliation, retry workbooks, direct MI writes, guaranteed API trigger.
 

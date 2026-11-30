@@ -263,6 +263,18 @@ fn evidence_bundle_copies_the_approved_file_and_validation_report() {
     fs::write(&source_csv, bytes).expect("csv");
     fs::write(validation_dir.join("summary.json"), b"{\"ok\":true}").expect("summary");
     fs::write(validation_dir.join("issues.parquet"), b"stub").expect("issues");
+    let upload_receipt = serde_json::json!({"outcome": "verified", "remote_file_name": "M3MW-test.csv"});
+    let cleanup_receipt = serde_json::json!({"outcome": "deleted"});
+    fs::write(
+        source_dir.join("upload.json"),
+        serde_json::to_vec(&upload_receipt).expect("upload JSON"),
+    )
+    .expect("upload receipt");
+    fs::write(
+        source_dir.join("cleanup.json"),
+        serde_json::to_vec(&cleanup_receipt).expect("cleanup JSON"),
+    )
+    .expect("cleanup receipt");
 
     let input = gate_input(true, 0, false);
     let mut generation = generation(&input);
@@ -283,12 +295,15 @@ fn evidence_bundle_copies_the_approved_file_and_validation_report() {
         summary,
         generation: &generation,
         approval: &approval,
+        evidence_dir: &source_dir,
+        upload: Some(&upload_receipt),
+        cleanup: Some(&cleanup_receipt),
         source_csv: &source_csv,
         validation_dir: Some(&validation_dir),
     })
     .expect("evidence bundle");
 
-    assert_eq!(files.len(), 4);
+    assert_eq!(files.len(), 6);
     assert_eq!(
         fs::read(output.join(&generation.file_name)).expect("copied csv"),
         bytes
@@ -296,8 +311,12 @@ fn evidence_bundle_copies_the_approved_file_and_validation_report() {
     let evidence = fs::read_to_string(output.join("evidence.json")).expect("evidence json");
     assert!(evidence.contains("\"generation\""));
     assert!(evidence.contains("\"approval\""));
+    assert!(evidence.contains("\"upload\""));
+    assert!(evidence.contains("\"cleanup\""));
     assert!(output.join("summary.json").is_file());
     assert!(output.join("issues.parquet").is_file());
+    assert!(output.join("upload.json").is_file());
+    assert!(output.join("cleanup.json").is_file());
     fs::remove_dir_all(folder).expect("clean temp");
 }
 

@@ -10,7 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use polars::prelude::*;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, State};
 use uuid::Uuid;
@@ -26,8 +26,8 @@ use crate::source;
 use crate::validation::{self, ValidationSummary};
 
 const SCHEMA_VERSION: u32 = 1;
-const MAX_ROWS: u64 = 10_000;
-const MAX_BYTES: u64 = 10 * 1024 * 1024;
+pub(crate) const MAX_ROWS: u64 = 10_000;
+pub(crate) const MAX_BYTES: u64 = 10 * 1024 * 1024;
 const MAX_FILE_NAME_CHARS: usize = 50;
 const GENERATION_FILE: &str = "generation.json";
 const APPROVAL_FILE: &str = "approval.json";
@@ -569,7 +569,7 @@ fn load_gate_input(
     })
 }
 
-fn status_for(
+pub(crate) fn status_for(
     app: &AppHandle,
     project: &Project,
     run_id: &str,
@@ -596,6 +596,70 @@ fn status_for(
         generation: input.generation,
         approval: input.approval,
         evidence_dir: evidence.to_string_lossy().into_owned(),
+        file_path,
+    })
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct ApprovedFile {
+    pub run: TargetRun,
+    pub generation: GenerationRecord,
+    pub approval: ApprovalRecord,
+    pub binding: TenantBinding,
+    pub file_path: PathBuf,
+}
+
+/// Return the exact approved file or explain why it can no longer be uploaded.
+/// The file hash and size are checked again so a change between status and
+/// upload cannot slip through.
+pub(crate) fn approved_file(
+    app: &AppHandle,
+    project: &Project,
+    run_id: &str,
+) -> Result<ApprovedFile, String> {
+    let input = load_gate_input(app, project, run_id)?;
+    let gate = evaluate_gate(&input);
+    let generation = input
+        .generation
+        .clone()
+        .ok_or_else(|| "Generate the EVS100 CSV before uploading.".to_string())?;
+    let approval = input
+        .approval
+        .clone()
+        .ok_or_else(|| "Approve the generated EVS100 file before uploading.".to_string())?;
+    if !gate.approval_current {
+        let blockers = if gate.approval_blockers.is_empty() {
+            vec!["Approve the current generated file before uploading.".to_string()]
+        } else {
+            gate.approval_blockers
+        };
+        return Err(blockers.join(" "));
+    }
+    let binding = input
+        .binding
+        .clone()
+        .ok_or_else(|| "Bind the project to a tenant and company before uploading.".to_string())?;
+    let file_path = evidence_dir(project, run_id).join(&generation.file_name);
+    let actual_hash = file_sha256(&file_path)?;
+    if actual_hash != generation.sha256 {
+        return Err(
+            "The generated EVS100 file changed after approval. Generate and approve again.".into(),
+        );
+    }
+    let actual_size = fs::metadata(&file_path)
+        .map_err(|error| format!("Could not read the generated EVS100 file: {error}"))?
+        .len();
+    if actual_size != generation.size_bytes {
+        return Err(
+            "The generated EVS100 file size changed after approval. Generate and approve again."
+                .into(),
+        );
+    }
+    Ok(ApprovedFile {
+        run: input.run,
+        generation,
+        approval,
+        binding,
         file_path,
     })
 }
@@ -828,6 +892,9 @@ struct EvidenceBundle<'a> {
     summary: &'a ValidationSummary,
     generation: &'a GenerationRecord,
     approval: &'a ApprovalRecord,
+    evidence_dir: &'a Path,
+    upload: Option<&'a Value>,
+    cleanup: Option<&'a Value>,
     source_csv: &'a Path,
     validation_dir: Option<&'a Path>,
 }
@@ -861,6 +928,8 @@ fn write_evidence_bundle(bundle: EvidenceBundle<'_>) -> Result<Vec<String>, Stri
         "validation": bundle.summary,
         "generation": bundle.generation,
         "approval": bundle.approval,
+        "upload": bundle.upload,
+        "cleanup": bundle.cleanup,
     });
     let evidence_path = bundle.output.join("evidence.json");
     write_json_atomic(&evidence_path, &evidence)?;
@@ -869,6 +938,21 @@ fn write_evidence_bundle(bundle: EvidenceBundle<'_>) -> Result<Vec<String>, Stri
         csv_destination.to_string_lossy().into_owned(),
         evidence_path.to_string_lossy().into_owned(),
     ];
+    for (name, present) in [
+        ("upload.json", bundle.upload.is_some()),
+        ("cleanup.json", bundle.cleanup.is_some()),
+    ] {
+        if !present {
+            continue;
+        }
+        let source = bundle.evidence_dir.join(name);
+        if source.is_file() {
+            let destination = bundle.output.join(name);
+            fs::copy(&source, &destination)
+                .map_err(|error| format!("Could not copy the upload evidence: {error}"))?;
+            files.push(destination.to_string_lossy().into_owned());
+        }
+    }
     if let Some(validation_dir) = bundle.validation_dir {
         for name in ["summary.json", "issues.parquet"] {
             let source = validation_dir.join(name);
@@ -917,7 +1001,10 @@ pub fn approval_export_evidence(
     let output = PathBuf::from(&folder);
     let project_name = project.snapshot().manifest.name;
     let validation_dir = project.folder().join("validation").join(&target_run_id);
-    let source_csv = evidence_dir(project, &target_run_id).join(&generation.file_name);
+    let evidence = evidence_dir(project, &target_run_id);
+    let upload: Option<Value> = read_json_optional(&evidence.join("upload.json"))?;
+    let cleanup: Option<Value> = read_json_optional(&evidence.join("cleanup.json"))?;
+    let source_csv = evidence.join(&generation.file_name);
     let files = write_evidence_bundle(EvidenceBundle {
         output: &output,
         project_name: &project_name,
@@ -930,6 +1017,9 @@ pub fn approval_export_evidence(
         summary,
         generation,
         approval,
+        evidence_dir: &evidence,
+        upload: upload.as_ref(),
+        cleanup: cleanup.as_ref(),
         source_csv: &source_csv,
         validation_dir: Some(&validation_dir),
     })?;

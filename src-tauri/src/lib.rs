@@ -18,6 +18,7 @@ mod settings;
 mod source;
 mod table_page;
 mod targets;
+mod upload;
 mod validation;
 
 use std::path::PathBuf;
@@ -154,6 +155,11 @@ pub fn run() {
             approval::generation_generate,
             approval::approval_approve,
             approval::approval_export_evidence,
+            upload::upload_status,
+            upload::upload_file,
+            upload::upload_replace,
+            upload::upload_cleanup,
+            upload::upload_check,
             inspect_csv,
             inspect_sample,
             ionapi_prototype::prototype_load_ionapi,
@@ -220,7 +226,12 @@ pub fn run() {
         approval::approval_status,
         approval::generation_generate,
         approval::approval_approve,
-        approval::approval_export_evidence
+        approval::approval_export_evidence,
+        upload::upload_status,
+        upload::upload_file,
+        upload::upload_replace,
+        upload::upload_cleanup,
+        upload::upload_check
     ]);
 
     builder
