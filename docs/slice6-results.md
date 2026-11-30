@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-29
 **Branch:** `prototype/cleansing-plan`
-**Status:** locally implemented and exercised through the Tauri app with a cached MI snapshot. A real tenant refresh is blocked until an administrator supplies a backend-service `.ionapi`; the available development credentials only allow the authorization-code flow.
+**Status:** locally implemented, packaged, and verified live through interactive SSO. The existing authorization-code registration connects as the signed-in M3 user, both MMS200 and CRS610 return live MI input snapshots, and the session survives navigation between workbench pages. The backend-service path remains supported but has not been live-tested with an administrator-provided credential.
 
 ## Delivered
 
@@ -14,7 +14,8 @@
   - `client_credentials` when the file has only `ci`/`cs`;
   - `password` when the backend-service file also has `saak`/`sask`.
 - Tokens are stored in memory with the `expires_in` value and a 30-second safety
-  margin. No refresh token, token cache, or browser SSO profile is written.
+  margin. No refresh token, token cache, or persistent browser SSO profile is
+  written.
 - Only the `.ionapi` path is remembered, in the app-local data directory. The
   old development prototype path in the roaming app-config directory is read
   once and migrated. The secret never leaves the file or Rust memory.
@@ -23,11 +24,28 @@
   keys; request bodies and tokens are never returned or logged.
 - The token path must remain on the authorization host, and all endpoints must
   use HTTPS without embedded credentials.
-- `MNS150MI/GetUserData` verifies the token and returns the service account's
-  user, company, division, language, and date format. A requested company must
-  be returned by M3 or the connection is rejected.
+- `MNS150MI/GetUserData` verifies the token and returns the account's user,
+  company, division, language, and date format. A requested company must be
+  returned by M3 or the connection is rejected.
 - On a 401 the app requests one new token and retries the safe metadata read
-  once.
+  once for backend-service credentials.
+
+### Interactive SSO release option
+
+- The same `.ionapi` parser detects an authorization-code registration from
+  `oa`/`ru` when no `saak`/`sask` keys are present. Backend-service files still
+  select `client_credentials` or `password`.
+- Settings exposes **Sign in and test** for interactive registrations. The app
+  opens a WebView2 sign-in window, validates the registered redirect URI and the
+  OAuth `state`, captures the bearer token, and calls `MNS150MI/GetUserData`.
+- The sign-in window uses a unique cache profile under the app cache directory.
+  The profile is cleared and removed when the window closes; no persistent SSO
+  profile or refresh token is written.
+- Tokens remain memory-only. When an interactive token expires, the app reports
+  that sign-in is required instead of attempting a client-credentials grant.
+- Starting a new sign-in keeps the current session until the new token is
+  validated; closing the window or failing the probe restores the prior session.
+- The legacy `/prototype/connection` page remains a development tool.
 
 ### Project binding and rebind
 
@@ -123,9 +141,11 @@
 
 ## Verification
 
-- `cargo test --manifest-path src-tauri/Cargo.toml`: **90 passed**.
+- `cargo test --manifest-path src-tauri/Cargo.toml`: **96 passed**.
   - `.ionapi` parsing, credential redaction, grant selection, token expiry,
-    tenant-scoped MI URL construction, binding normalization;
+    interactive SSO detection, authorization URL, redirect/state validation,
+    session preservation on Settings remount, 401-vs-403 handling, tenant-scoped
+    MI URL construction, binding normalization;
   - snapshot content addressing, scope isolation, immutability, corruption
     detection, live-vs-template field application, drift, context retention;
   - project schema migration, explicit rebind, binding history, bound-company
@@ -148,33 +168,57 @@
   6. rendered **MI SNAPSHOT**, **SCOPE MATCHES**, and **BOUND** in Settings and the
      live badge and live-only field in Reference;
   7. cleared the scoped cache, confirmed the target fell back to **Template**, and
-     confirmed the prior validation became **stale**.
+     confirmed the prior validation became **stale**;
+  8. loaded `H5SDK_DEV.ionapi` as **Interactive SSO**, opened the ION API sign-in
+     window to the Infor sign-in page, and closed it without storing a token;
+     the action returned to **Sign in and test**.
 
-### Credential test limit
+### Live SSO and MI metadata
+
+1. Signed in through the ION API window as `MATBRO25`. M3 returned company `750`,
+   division `AAA`, language `GB`, and a token expiring in 119 minutes.
+2. Navigated to Project and back to Settings. The connection stayed **Connected**
+   with “Interactive ION API session is valid”; the restore path no longer
+   reloads the credential and drops the in-memory token.
+3. Bound the test project to company `750` and refreshed MI metadata for
+   MMS200/AddItmBasic and CRS610/Add.
+4. The first MMS200 attempt used run division `001` and was denied. The app kept
+   the session and showed the 403 permission error instead of claiming the token
+   expired. Changing that run's division to `AAA` and refreshing produced:
+   - `MMS200MI/AddItmBasic · division AAA · GB` — **MI snapshot**, hash
+     `1f1d6c939f1d2419867da98894c7d201469cf5a1e85a7ae80eea2c7a8e86ac2f`;
+   - `CRS610MI/Add · division unassigned · GB` — **MI snapshot**, 42 fields,
+     hash `9fd75ffa21a3bbf68e6efbd1db2ee1841769104a4984da1740f8f9744e501ef9`.
+5. Re-running the refresh returned `0 refreshed, 2 unchanged`, confirming the
+   immutable snapshot reuse path.
+
+### Credential status
 
 The available development `.ionapi` files are authorization-code Authorized
-Apps. A client-credentials request returns:
+Apps. A client-credentials request against them returns:
 
 ```text
 unsupported_grant_type: Unsupported grant type client_credentials.
 Expected one of authorization_code
 ```
 
-The app surfaces that message without exposing the secret or token and does not
-store a token. A real `MRS001MI/LstAdtFieldInf` response could not be captured
-until the administrator provides a backend-service `.ionapi` (client credentials
-or service-account keys). The rich-column fallback is therefore verified by unit
-tests and the synthetic snapshot, not against the tenant.
+That is expected: the release app now selects **Interactive SSO** for those
+files, opens the sign-in window, and requires a fresh sign-in when the token
+expires. A backend-service `.ionapi` with client credentials or `saak`/`sask`
+still uses the direct token path. Live `MRS001MI/LstAdtFieldInf` captures now
+exist for CRS610 and MMS200; the backend-service path still needs an
+administrator-provided credential for a side-by-side check.
 
 ### Installer
 
 - Artifact: `src-tauri/target/release/bundle/nsis/M3 Migration Workbench_0.1.0_x64-setup.exe`
-- Size: 69,736,113 bytes (66.51 MiB)
-- SHA-256: `109A095C52D3DA00289E1099CE8601B9F0F381EB5A70C325A76FF552AE6D8381`
+- Size: 69,761,337 bytes (66.53 MiB)
+- SHA-256: `F123319D2E714F48B6684AAFBC18A434F83EAAE3E4CB5AED50A4D1A52E7D13DE`
 - Bundled sidecar unchanged from Slice 5: 63,584,996 bytes (60.64 MiB).
 - `scripts/smoke-installed.ps1` passed: silent install, installed sidecar
   ping/read/apply/export, installed app window ready, silent uninstall.
-- Supersedes the Slice 5 installer (`AA6F03EE…05B61F`).
+- Supersedes the earlier Slice 6 installer (`109A095C…6D8381`) and the Slice 5
+  installer (`AA6F03EE…05B61F`).
 
 ## Limits and follow-ups
 
@@ -185,9 +229,14 @@ tests and the synthetic snapshot, not against the tenant.
 - Approval and upload gates are Slice 8/9. Clearing the cache currently makes
   validation stale and falls back to the template; the approval gate must also
   refuse a template-only contract when it lands.
-- A backend-service credential and a real tenant metadata capture are still
-  required for pilot sign-off.
-- Token refresh is reactive (expiry/401); there is no background refresh.
+- Live tenant metadata capture is verified for CRS610 and MMS200 through
+  interactive SSO. The backend-service path remains available for a dedicated
+  integration identity but needs its own live comparison.
+- The MMS200 run needed division `AAA` to match the signed-in user's access;
+  division `001` returned a 403. The app now preserves the session on a 403 and
+  shows the permission error.
+- Token refresh is reactive (expiry/401); interactive SSO requires a fresh
+  sign-in, and there is no background refresh.
 - One `.ionapi` path is remembered at a time. Tenant caches remain on disk until
   the explicit clear action, including after **Forget**.
 - No diagnostic log or support bundle is written yet; Slice 10 owns that.

@@ -1,6 +1,6 @@
 # ION API connection results (historical prototype)
 
-> **Historical prototype result.** This verified the interactive SSO development flow. Release 1 uses a backend-service `.ionapi` with client credentials and no persistent production SSO profile; see `BUILD_PLAN.md` Slice 6 and issue #11. The read-only MI findings and tenant URL behavior remain valid.
+> **Historical prototype result.** This verified the interactive SSO development flow. Release 1 now supports interactive SSO with an ephemeral WebView2 profile, alongside backend-service credentials; see `BUILD_PLAN.md` Slice 6 and issue #11. The read-only MI findings and tenant URL behavior remain valid.
 
 **Date:** 2026-11-28  
 **Environment:** `ICSGDENA002_DEV`  
@@ -47,7 +47,7 @@ Confirmed user context:
 - A dedicated persistent WebView2 profile retains the tenant SSO cookies, so a later launch can complete the redirect without asking for credentials again.
 - The `.ionapi` file remains the single source of the client registration and secret.
 - **Forget** clears the saved path, the in-memory token, and the SSO profile.
-- This persistent SSO profile is **not** the release-1 production model. The production path uses a backend-service credential and keeps only a non-secret `.ionapi` path.
+- This persistent SSO profile is **not** the release model. Release interactive SSO uses an ephemeral profile that is removed when the sign-in window closes, and keeps only a non-secret `.ionapi` path.
 
 ## Security boundaries
 

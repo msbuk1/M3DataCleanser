@@ -1,10 +1,13 @@
 //! Release-1 ION API connection.
 //!
-//! The administrator supplies a backend-service `.ionapi` file. The client
-//! secret (and optional service-account keys) stays in that file and in memory;
-//! only the file path and non-secret tenant/client metadata are persisted.
-//! Access tokens are memory-only and are requested again when they expire.
+//! An administrator supplies either a backend-service `.ionapi` (client
+//! credentials or service-account password) or an interactive SSO `.ionapi`
+//! (authorization-code app with a redirect URI). Secrets stay in the file and
+//! in memory; only the file path and non-secret tenant/client metadata are
+//! persisted. Access tokens are memory-only. Interactive sign-in uses an
+//! ephemeral WebView2 profile that is removed when the window closes.
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -14,7 +17,9 @@ use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE};
 use reqwest::redirect::Policy;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tauri::{AppHandle, Manager, State};
+use tauri::{
+    AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent,
+};
 use url::Url;
 use uuid::Uuid;
 
@@ -24,6 +29,30 @@ const SAVED_FILE: &str = "ionapi-connection.json";
 const MAX_FILE_BYTES: u64 = 64 * 1024;
 const TOKEN_MARGIN_SECONDS: u64 = 30;
 const REQUEST_TIMEOUT_SECONDS: u64 = 30;
+const AUTH_COMPLETE_EVENT: &str = "ion-sso-complete";
+const AUTH_FAILED_EVENT: &str = "ion-sso-failed";
+const AUTH_CANCELLED_EVENT: &str = "ion-sso-cancelled";
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum AuthMode {
+    ClientCredentials,
+    ServiceAccount,
+    InteractiveSso,
+}
+
+impl AuthMode {
+    fn label(self) -> &'static str {
+        match self {
+            Self::ClientCredentials => "client_credentials",
+            Self::ServiceAccount => "password",
+            Self::InteractiveSso => "interactive_sso",
+        }
+    }
+
+    fn is_interactive(self) -> bool {
+        matches!(self, Self::InteractiveSso)
+    }
+}
 
 #[derive(Clone)]
 pub struct IonApiConfig {
@@ -35,6 +64,10 @@ pub struct IonApiConfig {
     token_url: Url,
     service_account: Option<ServiceAccount>,
     scope: Option<String>,
+    auth_mode: AuthMode,
+    authorization_url: Option<Url>,
+    redirect_uri: Option<Url>,
+    redirect_uri_raw: Option<String>,
 }
 
 impl std::fmt::Debug for IonApiConfig {
@@ -45,14 +78,7 @@ impl std::fmt::Debug for IonApiConfig {
             .field("tenant", &self.tenant)
             .field("host", &self.host)
             .field("token_url", &self.token_url.as_str())
-            .field(
-                "grant_type",
-                &if self.service_account.is_some() {
-                    "password"
-                } else {
-                    "client_credentials"
-                },
-            )
+            .field("auth_mode", &self.auth_mode.label())
             .finish_non_exhaustive()
     }
 }
@@ -99,9 +125,11 @@ pub struct IonConnectionSummary {
     pub host: String,
     pub tenant: String,
     pub grant_type: String,
+    pub auth_mode: String,
     pub service_account: bool,
     pub remembered: bool,
     pub client_id_hint: String,
+    pub redirect_uri: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -118,12 +146,19 @@ pub struct IonConnectionStatus {
     pub message: String,
 }
 
+#[derive(Clone)]
+struct AuthWindow {
+    label: String,
+    profile: PathBuf,
+}
+
 #[derive(Default)]
 struct ConnectionInner {
     config: Option<IonApiConfig>,
     summary: Option<IonConnectionSummary>,
     token: Option<AccessToken>,
     user: Option<UserContext>,
+    auth_window: Option<AuthWindow>,
 }
 
 #[derive(Default)]
@@ -141,6 +176,10 @@ struct IonApiFile {
     iu: String,
     pu: String,
     ot: String,
+    #[serde(default)]
+    oa: String,
+    #[serde(default)]
+    ru: String,
     #[serde(default)]
     saak: String,
     #[serde(default)]
@@ -229,13 +268,20 @@ fn client_id_hint(client_id: &str) -> String {
     format!("{prefix}…")
 }
 
+fn is_loopback_host(host: &str) -> bool {
+    host.eq_ignore_ascii_case("localhost")
+        || host == "127.0.0.1"
+        || host == "::1"
+        || host == "[::1]"
+}
+
 fn parse_ionapi(contents: &str) -> Result<IonApiConfig, String> {
     let contents = contents.trim_start_matches('\u{feff}');
     let file: IonApiFile = serde_json::from_str(contents).map_err(|_| {
         "The selected file is not a valid .ionapi JSON configuration.".to_owned()
     })?;
-    if file.ti.trim().is_empty() || file.ci.trim().is_empty() || file.cs.trim().is_empty() {
-        return Err("The .ionapi file is missing its tenant, client ID, or client secret.".into());
+    if file.ti.trim().is_empty() || file.ci.trim().is_empty() {
+        return Err("The .ionapi file is missing its tenant or client ID.".into());
     }
     if file.ti.chars().count() > 128
         || !file
@@ -272,13 +318,65 @@ fn parse_ionapi(contents: &str) -> Result<IonApiConfig, String> {
             "The .ionapi service-account keys are incomplete; provide both or neither.".into(),
         );
     }
-    let service_account = if access_key.is_empty() {
-        None
+    let has_service_account = !access_key.is_empty();
+    let authorization_path = file.oa.trim();
+    let redirect_raw = file.ru.trim();
+    let interactive = !has_service_account
+        && !authorization_path.is_empty()
+        && !redirect_raw.is_empty();
+    let auth_mode = if has_service_account {
+        AuthMode::ServiceAccount
+    } else if interactive {
+        AuthMode::InteractiveSso
     } else {
+        AuthMode::ClientCredentials
+    };
+
+    if !auth_mode.is_interactive() && file.cs.trim().is_empty() {
+        return Err("The .ionapi file is missing its client secret.".into());
+    }
+
+    let mut authorization_url = None;
+    let mut redirect_uri = None;
+    let mut redirect_uri_raw = None;
+    if auth_mode.is_interactive() {
+        let authorization = provider
+            .join(authorization_path.trim_start_matches('/'))
+            .map_err(|_| "The .ionapi authorization path is invalid.".to_owned())?;
+        if authorization.origin() != provider.origin() {
+            return Err(
+                "The .ionapi authorization path must stay on the authorization host.".into(),
+            );
+        }
+        if authorization.scheme() != "https" {
+            return Err("The ION API authorization endpoint must use HTTPS.".into());
+        }
+        let redirect = Url::parse(redirect_raw)
+            .map_err(|_| "The .ionapi redirect URI is invalid.".to_owned())?;
+        if !matches!(redirect.scheme(), "http" | "https") || redirect.host_str().is_none() {
+            return Err(
+                "Interactive sign-in requires an HTTP or HTTPS redirect URI; custom schemes are not supported."
+                    .into(),
+            );
+        }
+        if !is_loopback_host(redirect.host_str().unwrap_or_default()) {
+            return Err(
+                "Interactive sign-in requires a loopback redirect URI (localhost or 127.0.0.1) registered to this desktop app."
+                    .into(),
+            );
+        }
+        authorization_url = Some(authorization);
+        redirect_uri = Some(redirect);
+        redirect_uri_raw = Some(redirect_raw.to_owned());
+    }
+
+    let service_account = if has_service_account {
         Some(ServiceAccount {
             access_key: access_key.to_owned(),
             secret_key: secret_key.to_owned(),
         })
+    } else {
+        None
     };
 
     let app_name = if file.cn.trim().is_empty() {
@@ -310,6 +408,10 @@ fn parse_ionapi(contents: &str) -> Result<IonApiConfig, String> {
         token_url,
         service_account,
         scope,
+        auth_mode,
+        authorization_url,
+        redirect_uri,
+        redirect_uri_raw,
     })
 }
 
@@ -327,21 +429,23 @@ fn load_config(path: &Path) -> Result<(IonApiConfig, IonConnectionSummary), Stri
         .and_then(|name| name.to_str())
         .unwrap_or("ionapi")
         .to_owned();
+    let grant_type = match config.auth_mode {
+        AuthMode::ClientCredentials => "client_credentials",
+        AuthMode::ServiceAccount => "password",
+        AuthMode::InteractiveSso => "authorization_code",
+    };
     let summary = IonConnectionSummary {
         source_file,
         source_path: crate::project::display_path(path),
         app_name: config.app_name.clone(),
         host: config.host.clone(),
         tenant: config.tenant.clone(),
-        grant_type: if config.service_account.is_some() {
-            "password"
-        } else {
-            "client_credentials"
-        }
-        .into(),
+        grant_type: grant_type.into(),
+        auth_mode: config.auth_mode.label().into(),
         service_account: config.service_account.is_some(),
         remembered: true,
         client_id_hint: client_id_hint(&config.client_id),
+        redirect_uri: config.redirect_uri_raw.clone(),
     };
     Ok((config, summary))
 }
@@ -404,6 +508,11 @@ fn token_error(value: &Value) -> Option<String> {
 }
 
 async fn request_token(config: &IonApiConfig) -> Result<AccessToken, String> {
+    if config.auth_mode.is_interactive() {
+        return Err(
+            "This credential uses interactive sign-in. Sign in with ION API in Settings.".into(),
+        );
+    }
     let client = reqwest::Client::builder()
         .redirect(Policy::none())
         .timeout(Duration::from_secs(REQUEST_TIMEOUT_SECONDS))
@@ -444,6 +553,171 @@ async fn request_token(config: &IonApiConfig) -> Result<AccessToken, String> {
     }
     let value = value.ok_or_else(|| "ION API returned a non-JSON token response.".to_owned())?;
     parse_token_response(&value).map_err(|error| redact(error, config))
+}
+
+fn interactive_authorization_url(config: &IonApiConfig) -> Result<Url, String> {
+    let mut url = config
+        .authorization_url
+        .clone()
+        .ok_or_else(|| "This .ionapi file does not define an interactive authorization URL.".to_string())?;
+    let redirect = config
+        .redirect_uri_raw
+        .as_deref()
+        .ok_or_else(|| "This .ionapi file does not define a redirect URI.".to_string())?;
+    {
+        let mut pairs = url.query_pairs_mut();
+        pairs.append_pair("client_id", &config.client_id);
+        pairs.append_pair("redirect_uri", redirect);
+        pairs.append_pair("response_type", "token");
+        if let Some(scope) = &config.scope {
+            pairs.append_pair("scope", scope);
+        }
+    }
+    Ok(url)
+}
+
+fn sso_token_from_redirect(
+    url: &Url,
+    redirect_uri: &Url,
+    expected_state: &str,
+) -> Result<AccessToken, String> {
+    if url.origin() != redirect_uri.origin() || url.path() != redirect_uri.path() {
+        return Err("The sign-in redirect did not match the registered URI.".into());
+    }
+    let raw = url.fragment().or_else(|| url.query()).unwrap_or_default();
+    let params: HashMap<String, String> = url::form_urlencoded::parse(raw.as_bytes())
+        .into_owned()
+        .collect();
+    if let Some(error) = params.get("error") {
+        let description = params
+            .get("error_description")
+            .map(String::as_str)
+            .unwrap_or("No error description was supplied.");
+        return Err(format!("ION API sign-in failed: {error} · {description}"));
+    }
+    let state = params.get("state").ok_or_else(|| {
+        "The ION API sign-in response did not include the request state. Try again.".to_string()
+    })?;
+    if state != expected_state {
+        return Err("The ION API sign-in response did not match this sign-in request. Try again.".into());
+    }
+    let token = params.get("access_token").ok_or_else(|| {
+        "The sign-in redirect did not contain an access_token. Confirm the Authorized App allows the implicit flow."
+            .to_string()
+    })?;
+    if token.is_empty() {
+        return Err("ION API sign-in returned an empty access token.".into());
+    }
+    let expires_at = params
+        .get("expires_in")
+        .and_then(|value| value.parse::<u64>().ok())
+        .and_then(|seconds| {
+            let seconds = seconds.saturating_sub(TOKEN_MARGIN_SECONDS).max(1);
+            Instant::now().checked_add(Duration::from_secs(seconds))
+        });
+    Ok(AccessToken {
+        value: token.clone(),
+        expires_at,
+    })
+}
+
+fn auth_profile_root(app: &AppHandle) -> Result<PathBuf, String> {
+    let directory = app
+        .path()
+        .app_cache_dir()
+        .map_err(|error| format!("Could not resolve the auth profile directory: {error}"))?
+        .join("ionapi-auth");
+    fs::create_dir_all(&directory)
+        .map_err(|error| format!("Could not create the auth profile directory: {error}"))?;
+    Ok(directory)
+}
+
+fn create_auth_profile(app: &AppHandle) -> Result<PathBuf, String> {
+    let profile = auth_profile_root(app)?.join(Uuid::new_v4().to_string());
+    fs::create_dir_all(&profile)
+        .map_err(|error| format!("Could not create the sign-in profile: {error}"))?;
+    Ok(profile)
+}
+
+fn remove_auth_profile(profile: &Path) {
+    let profile = profile.to_path_buf();
+    std::thread::spawn(move || {
+        for _ in 0..10 {
+            match fs::remove_dir_all(&profile) {
+                Ok(()) => return,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+                Err(_) => std::thread::sleep(Duration::from_millis(300)),
+            }
+        }
+    });
+}
+
+fn cleanup_auth_profiles(app: &AppHandle) {
+    let Ok(root) = auth_profile_root(app) else {
+        return;
+    };
+    let Ok(entries) = fs::read_dir(root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            let _ = fs::remove_dir_all(path);
+        }
+    }
+}
+
+fn close_auth_window(app: &AppHandle, state: &ConnectionState) {
+    let auth_window = {
+        let mut inner = state.inner.lock().unwrap_or_else(|error| error.into_inner());
+        inner.auth_window.take()
+    };
+    if let Some(auth) = auth_window {
+        if let Some(window) = app.get_webview_window(&auth.label) {
+            let _ = window.clear_all_browsing_data();
+            let _ = window.close();
+        }
+        remove_auth_profile(&auth.profile);
+    }
+}
+
+fn restore_previous_session(
+    state: &ConnectionState,
+    token: Option<AccessToken>,
+    user: Option<UserContext>,
+) {
+    let mut inner = state.inner.lock().unwrap_or_else(|error| error.into_inner());
+    inner.token = token;
+    inner.user = user;
+}
+
+fn finish_user_context(
+    state: &ConnectionState,
+    mut user: UserContext,
+    company: Option<&str>,
+    division: Option<&str>,
+    language: Option<&str>,
+) -> Result<(), String> {
+    for (label, requested, actual) in [
+        ("Company", company, user.company.as_deref()),
+        ("Division", division, user.division.as_deref()),
+        ("Language", language, user.language.as_deref()),
+    ] {
+        if let Some(requested) = requested {
+            if actual.is_some_and(|actual| !actual.eq_ignore_ascii_case(requested)) {
+                state.clear_token();
+                return Err(format!(
+                    "{label} {requested} was not returned by M3. Check the account's context access."
+                ));
+            }
+        }
+    }
+    if language.is_none() {
+        user.language = user.language.take().or_else(|| Some("GB".into()));
+    }
+    let mut inner = state.inner.lock().unwrap_or_else(|error| error.into_inner());
+    inner.user = Some(user);
+    Ok(())
 }
 
 pub(crate) fn mi_url(
@@ -522,23 +796,32 @@ async fn get_json_with_token(token: &AccessToken, url: &Url) -> Result<Value, St
         .await
         .map_err(|error| format!("Could not read the ION API response: {error}"))?;
     if !status.is_success() {
-        let detail = serde_json::from_slice::<Value>(&body)
-            .ok()
-            .and_then(|value| mi_error(&value));
-        return Err(match status {
-            reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN => {
-                "ION API rejected the token or this Authorized App lacks M3 MI permission."
-                    .to_owned()
-            }
-            reqwest::StatusCode::NOT_FOUND => {
-                "The requested ION API metadata resource was not found.".to_owned()
-            }
-            status => detail
-                .map(|detail| format!("ION API request failed with HTTP {status}: {detail}"))
-                .unwrap_or_else(|| format!("ION API request failed with HTTP {status}.")),
-        });
+        return Err(m3_response_error(status, &body));
     }
     serde_json::from_slice(&body).map_err(|_| "ION API returned a non-JSON response.".to_owned())
+}
+
+fn m3_response_error(status: reqwest::StatusCode, body: &[u8]) -> String {
+    let detail = serde_json::from_slice::<Value>(body)
+        .ok()
+        .and_then(|value| mi_error(&value));
+    match status {
+        reqwest::StatusCode::UNAUTHORIZED => detail
+            .map(|detail| format!("ION API rejected the token: {detail}"))
+            .unwrap_or_else(|| "ION API rejected the token. Sign in again.".to_owned()),
+        reqwest::StatusCode::FORBIDDEN => detail
+            .map(|detail| format!("ION API denied access to the M3 transaction: {detail}"))
+            .unwrap_or_else(|| {
+                "ION API denied access to the M3 transaction. Check the account's M3 API permissions."
+                    .to_owned()
+            }),
+        reqwest::StatusCode::NOT_FOUND => {
+            "The requested ION API metadata resource was not found.".to_owned()
+        }
+        status => detail
+            .map(|detail| format!("ION API request failed with HTTP {status}: {detail}"))
+            .unwrap_or_else(|| format!("ION API request failed with HTTP {status}.")),
+    }
 }
 
 pub(crate) async fn ion_get_json(state: &ConnectionState, url: Url) -> Result<Value, String> {
@@ -553,6 +836,12 @@ pub(crate) async fn ion_get_json(state: &ConnectionState, url: Url) -> Result<Va
     let token = match token.filter(AccessToken::valid) {
         Some(token) => token,
         None => {
+            if config.auth_mode.is_interactive() {
+                return Err(
+                    "The interactive ION API session has expired. Sign in again in Settings."
+                        .into(),
+                );
+            }
             let token = request_token(&config).await?;
             let mut inner = state.inner.lock().unwrap_or_else(|error| error.into_inner());
             inner.token = Some(token.clone());
@@ -562,6 +851,15 @@ pub(crate) async fn ion_get_json(state: &ConnectionState, url: Url) -> Result<Va
     match get_json_with_token(&token, &url).await {
         Ok(value) => Ok(value),
         Err(error) if error.contains("rejected the token") => {
+            if config.auth_mode.is_interactive() {
+                let mut inner = state.inner.lock().unwrap_or_else(|error| error.into_inner());
+                inner.token = None;
+                inner.user = None;
+                return Err(
+                    "The interactive ION API session was rejected. Sign in again in Settings."
+                        .into(),
+                );
+            }
             let token = request_token(&config).await?;
             {
                 let mut inner = state.inner.lock().unwrap_or_else(|error| error.into_inner());
@@ -682,6 +980,13 @@ fn clean_code(value: Option<&str>) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
+fn loaded_credential_matches(inner: &ConnectionInner, path: &Path) -> bool {
+    inner
+        .summary
+        .as_ref()
+        .is_some_and(|summary| summary.source_path == crate::project::display_path(path))
+}
+
 fn status_from_inner(inner: &ConnectionInner) -> IonConnectionStatus {
     let connected = inner
         .config
@@ -689,6 +994,10 @@ fn status_from_inner(inner: &ConnectionInner) -> IonConnectionStatus {
         .then_some(inner.token.as_ref())
         .flatten()
         .is_some_and(AccessToken::valid);
+    let interactive = inner
+        .config
+        .as_ref()
+        .is_some_and(|config| config.auth_mode.is_interactive());
     IonConnectionStatus {
         loaded: inner.config.is_some(),
         connected,
@@ -704,11 +1013,21 @@ fn status_from_inner(inner: &ConnectionInner) -> IonConnectionStatus {
             None
         },
         message: if connected {
-            "Backend-service token is valid.".into()
+            if interactive {
+                "Interactive ION API session is valid.".into()
+            } else {
+                "Backend-service token is valid.".into()
+            }
         } else if inner.config.is_none() {
             "No .ionapi file is loaded.".into()
         } else if inner.token.is_some() {
-            "The .ionapi file is loaded but the token expired. Connect again.".into()
+            if interactive {
+                "The interactive ION API session expired. Sign in again.".into()
+            } else {
+                "The .ionapi file is loaded but the token expired. Connect again.".into()
+            }
+        } else if interactive {
+            "The .ionapi file is loaded. Sign in with ION API.".into()
         } else {
             "The .ionapi file is loaded. Connect to request a token.".into()
         },
@@ -781,6 +1100,7 @@ pub fn ion_load(
     state: State<'_, ConnectionState>,
     path: String,
 ) -> Result<IonConnectionSummary, String> {
+    close_auth_window(&app, state.inner());
     let (config, mut summary) = load_config(Path::new(&path))?;
     write_saved_path(&app, Path::new(&path))?;
     summary.remembered = true;
@@ -793,6 +1113,13 @@ pub fn ion_restore(
     app: AppHandle,
     state: State<'_, ConnectionState>,
 ) -> Result<IonConnectionStatus, String> {
+    let has_window = {
+        let inner = state.inner.lock().unwrap_or_else(|error| error.into_inner());
+        inner.auth_window.is_some()
+    };
+    if !has_window {
+        cleanup_auth_profiles(&app);
+    }
     let Some(path) = read_saved_path(&app)? else {
         return Ok(IonConnectionStatus {
             loaded: false,
@@ -808,6 +1135,7 @@ pub fn ion_restore(
         });
     };
     if !path.is_file() {
+        close_auth_window(&app, state.inner());
         state.clear();
         return Ok(IonConnectionStatus {
             loaded: false,
@@ -825,6 +1153,15 @@ pub fn ion_restore(
             ),
         });
     }
+    {
+        let inner = state.inner.lock().unwrap_or_else(|error| error.into_inner());
+        if loaded_credential_matches(&inner, &path) {
+            // Settings is remounted when the user moves between Project,
+            // Reference, and Settings. Keep the live in-memory session for the
+            // same credential instead of reloading the file and dropping it.
+            return Ok(status_from_inner(&inner));
+        }
+    }
     let (config, summary) = load_config(&path)?;
     state.replace_config(config, summary);
     Ok(status_from_inner(
@@ -840,6 +1177,9 @@ pub async fn ion_connect(
     language: Option<String>,
 ) -> Result<IonConnectionStatus, String> {
     let config = loaded_config(&state)?;
+    if config.auth_mode.is_interactive() {
+        return Err("This credential uses interactive sign-in. Use Sign in and test.".into());
+    }
     let company = clean_code(company.as_deref());
     let division = clean_code(division.as_deref());
     let language = clean_code(language.as_deref());
@@ -863,26 +1203,15 @@ pub async fn ion_connect(
     )
     .await;
     match user {
-        Ok(mut user) => {
-            for (label, requested, actual) in [
-                ("Company", company.as_deref(), user.company.as_deref()),
-                ("Division", division.as_deref(), user.division.as_deref()),
-                ("Language", language.as_deref(), user.language.as_deref()),
-            ] {
-                if let Some(requested) = requested {
-                    if actual.is_some_and(|actual| !actual.eq_ignore_ascii_case(requested)) {
-                        state.clear_token();
-                        return Err(format!(
-                            "{label} {requested} was not returned by M3. Check the service account's context access."
-                        ));
-                    }
-                }
-            }
-            if language.is_none() {
-                user.language = user.language.take().or_else(|| Some("GB".into()));
-            }
-            let mut inner = state.inner.lock().unwrap_or_else(|error| error.into_inner());
-            inner.user = Some(user);
+        Ok(user) => {
+            finish_user_context(
+                &state,
+                user,
+                company.as_deref(),
+                division.as_deref(),
+                language.as_deref(),
+            )?;
+            let inner = state.inner.lock().unwrap_or_else(|error| error.into_inner());
             Ok(status_from_inner(&inner))
         }
         Err(error) => {
@@ -890,6 +1219,192 @@ pub async fn ion_connect(
             Err(error)
         }
     }
+}
+
+#[tauri::command]
+pub async fn ion_start_sso(
+    app: AppHandle,
+    state: State<'_, ConnectionState>,
+    company: Option<String>,
+    division: Option<String>,
+    language: Option<String>,
+) -> Result<(), String> {
+    let config = loaded_config(&state)?;
+    if !config.auth_mode.is_interactive() {
+        return Err("This credential uses a backend-service grant. Use Connect and test.".into());
+    }
+    let company = clean_code(company.as_deref());
+    let division = clean_code(division.as_deref());
+    let language = clean_code(language.as_deref());
+    for value in [&company, &division, &language].into_iter().flatten() {
+        if value.chars().count() > 3 {
+            return Err("Company, division, and language codes must be at most 3 characters.".into());
+        }
+    }
+
+    let mut authorization_url = interactive_authorization_url(&config)?;
+    let expected_state = Uuid::new_v4().to_string();
+    authorization_url
+        .query_pairs_mut()
+        .append_pair("state", &expected_state);
+    let redirect_uri = config
+        .redirect_uri
+        .clone()
+        .ok_or_else(|| "This .ionapi file does not define a redirect URI.".to_string())?;
+
+    close_auth_window(&app, state.inner());
+    let (previous_token, previous_user) = {
+        let inner = state.inner.lock().unwrap_or_else(|error| error.into_inner());
+        (inner.token.clone(), inner.user.clone())
+    };
+
+    let profile = create_auth_profile(&app)?;
+    let label = format!("ionapi-sso-{}", Uuid::new_v4());
+    {
+        let mut inner = state.inner.lock().unwrap_or_else(|error| error.into_inner());
+        inner.auth_window = Some(AuthWindow {
+            label: label.clone(),
+            profile: profile.clone(),
+        });
+    }
+
+    let navigation_app = app.clone();
+    let navigation_label = label.clone();
+    let navigation_state = expected_state.clone();
+    let navigation_company = company.clone();
+    let navigation_division = division.clone();
+    let navigation_language = language.clone();
+    let navigation_previous_token = previous_token.clone();
+    let navigation_previous_user = previous_user.clone();
+    let built = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(authorization_url))
+        .title("ION API sign-in")
+        .inner_size(980.0, 720.0)
+        .min_inner_size(680.0, 520.0)
+        .data_directory(profile.clone())
+        .on_navigation(move |url| {
+            if url.origin() != redirect_uri.origin() || url.path() != redirect_uri.path() {
+                return true;
+            }
+            let result = sso_token_from_redirect(url, &redirect_uri, &navigation_state);
+            let app = navigation_app.clone();
+            let label = navigation_label.clone();
+            {
+                let state = app.state::<ConnectionState>();
+                let mut inner = state.inner.lock().unwrap_or_else(|error| error.into_inner());
+                inner.auth_window = None;
+            }
+            let app_close = app.clone();
+            let label_close = label.clone();
+            let _ = app.run_on_main_thread(move || {
+                if let Some(window) = app_close.get_webview_window(&label_close) {
+                    let _ = window.clear_all_browsing_data();
+                    let _ = window.close();
+                }
+            });
+            match result {
+                Ok(token) => {
+                    {
+                        let state = app.state::<ConnectionState>();
+                        let mut inner =
+                            state.inner.lock().unwrap_or_else(|error| error.into_inner());
+                        inner.token = Some(token);
+                        inner.user = None;
+                    }
+                    let app_task = app.clone();
+                    let company = navigation_company.clone();
+                    let division = navigation_division.clone();
+                    let language = navigation_language.clone();
+                    let previous_token = navigation_previous_token.clone();
+                    let previous_user = navigation_previous_user.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let state = app_task.state::<ConnectionState>();
+                        let user = probe_user(
+                            &state,
+                            company.as_deref(),
+                            division.as_deref(),
+                            language.as_deref(),
+                        )
+                        .await;
+                        match user {
+                            Ok(user) => match finish_user_context(
+                                &state,
+                                user,
+                                company.as_deref(),
+                                division.as_deref(),
+                                language.as_deref(),
+                            ) {
+                                Ok(()) => {
+                                    let _ = app_task.emit(AUTH_COMPLETE_EVENT, ());
+                                }
+                                Err(error) => {
+                                    restore_previous_session(
+                                        &state,
+                                        previous_token,
+                                        previous_user,
+                                    );
+                                    let _ = app_task.emit(AUTH_FAILED_EVENT, error);
+                                }
+                            },
+                            Err(error) => {
+                                restore_previous_session(
+                                    &state,
+                                    previous_token,
+                                    previous_user,
+                                );
+                                let _ = app_task.emit(AUTH_FAILED_EVENT, error);
+                            }
+                        }
+                    });
+                }
+                Err(error) => {
+                    let _ = app.emit(AUTH_FAILED_EVENT, error);
+                }
+            }
+            false
+        })
+        .build();
+
+    let window = match built {
+        Ok(window) => window,
+        Err(error) => {
+            {
+                let mut inner = state.inner.lock().unwrap_or_else(|error| error.into_inner());
+                inner.auth_window = None;
+            }
+            remove_auth_profile(&profile);
+            return Err(format!("Could not open the ION API sign-in window: {error}"));
+        }
+    };
+
+    let destroyed_app = app.clone();
+    let destroyed_label = label.clone();
+    let destroyed_profile = profile;
+    window.on_window_event(move |event| {
+        if matches!(event, WindowEvent::Destroyed) {
+            let state = destroyed_app.state::<ConnectionState>();
+            let cancelled = {
+                let mut inner = state.inner.lock().unwrap_or_else(|error| error.into_inner());
+                if inner
+                    .auth_window
+                    .as_ref()
+                    .is_some_and(|auth| auth.label == destroyed_label)
+                {
+                    inner.auth_window = None;
+                    true
+                } else {
+                    false
+                }
+            };
+            if cancelled {
+                let _ = destroyed_app.emit(AUTH_CANCELLED_EVENT, ());
+            }
+            remove_auth_profile(&destroyed_profile);
+        }
+    });
+    window
+        .set_focus()
+        .map_err(|error| format!("Could not focus the ION API sign-in window: {error}"))?;
+    Ok(())
 }
 
 impl ConnectionState {
@@ -912,7 +1427,9 @@ pub fn ion_status(state: State<'_, ConnectionState>) -> IonConnectionStatus {
 
 #[tauri::command]
 pub fn ion_forget(app: AppHandle, state: State<'_, ConnectionState>) -> Result<(), String> {
+    close_auth_window(&app, state.inner());
     state.clear();
+    cleanup_auth_profiles(&app);
     clear_saved_path(&app)
 }
 
@@ -944,6 +1461,18 @@ mod tests {
         "sask": "service-secret"
     }"#;
 
+    const INTERACTIVE_IONAPI: &str = r#"{
+        "cn": "H5SDK_DEV",
+        "ti": "TENANT_DEV",
+        "ci": "client-id-value",
+        "cs": "super-secret-value",
+        "iu": "https://ion.example",
+        "pu": "https://sso.example/TENANT_DEV/as/",
+        "ot": "token.oauth2",
+        "oa": "authorization.oauth2",
+        "ru": "http://localhost:8080"
+    }"#;
+
     #[test]
     fn parses_client_credentials_registration_without_exposing_secrets() {
         let config = parse_ionapi(CLIENT_IONAPI).expect("config");
@@ -972,9 +1501,11 @@ mod tests {
             host: config.host.clone(),
             tenant: config.tenant.clone(),
             grant_type: "client_credentials".into(),
+            auth_mode: "client_credentials".into(),
             service_account: false,
             remembered: true,
             client_id_hint: client_id_hint(&config.client_id),
+            redirect_uri: None,
         };
         let serialized = serde_json::to_string(&summary).expect("summary JSON");
         assert!(!serialized.contains("super-secret-value"));
@@ -995,6 +1526,80 @@ mod tests {
         assert!(form
             .iter()
             .any(|(key, value)| *key == "password" && value == "service-secret"));
+    }
+
+    #[test]
+    fn parses_interactive_registration_and_builds_authorization_url() {
+        let config = parse_ionapi(INTERACTIVE_IONAPI).expect("interactive config");
+        assert_eq!(config.auth_mode, AuthMode::InteractiveSso);
+        assert!(config.service_account.is_none());
+        assert_eq!(
+            config.authorization_url.as_ref().map(Url::as_str),
+            Some("https://sso.example/TENANT_DEV/as/authorization.oauth2")
+        );
+        assert_eq!(
+            config.redirect_uri.as_ref().map(Url::as_str),
+            Some("http://localhost:8080/")
+        );
+
+        let url = interactive_authorization_url(&config).expect("authorization URL");
+        let params: HashMap<_, _> = url.query_pairs().into_owned().collect();
+        assert_eq!(params.get("client_id").map(String::as_str), Some("client-id-value"));
+        assert_eq!(
+            params.get("redirect_uri").map(String::as_str),
+            Some("http://localhost:8080")
+        );
+        assert_eq!(params.get("response_type").map(String::as_str), Some("token"));
+    }
+
+    #[test]
+    fn interactive_registration_rejects_custom_scheme_redirects() {
+        let custom = INTERACTIVE_IONAPI.replace(
+            "\"ru\": \"http://localhost:8080\"",
+            "\"ru\": \"com.example.app://callback\"",
+        );
+        assert!(parse_ionapi(&custom)
+            .expect_err("custom scheme must fail")
+            .contains("custom schemes"));
+    }
+
+    #[test]
+    fn interactive_registration_requires_a_loopback_redirect() {
+        for redirect in ["http://example.com/callback", "https://example.com/callback"] {
+            let external = INTERACTIVE_IONAPI.replace(
+                "\"ru\": \"http://localhost:8080\"",
+                &format!("\"ru\": \"{redirect}\""),
+            );
+            assert!(parse_ionapi(&external)
+                .expect_err("non-loopback redirect must fail")
+                .contains("loopback"));
+        }
+    }
+
+    #[test]
+    fn sso_redirect_requires_the_request_state_and_returns_the_token() {
+        let redirect = Url::parse("http://localhost:8080/").expect("redirect");
+        let success = Url::parse(
+            "http://localhost:8080/#access_token=token-value&state=expected&expires_in=3600",
+        )
+        .expect("success URL");
+        let token = sso_token_from_redirect(&success, &redirect, "expected").expect("token");
+        assert_eq!(token.value, "token-value");
+        assert!(token.valid());
+
+        let mismatch = Url::parse(
+            "http://localhost:8080/#access_token=token-value&state=other&expires_in=3600",
+        )
+        .expect("mismatch URL");
+        assert!(sso_token_from_redirect(&mismatch, &redirect, "expected")
+            .err()
+            .is_some_and(|error| error.contains("did not match")));
+
+        let missing = Url::parse("http://localhost:8080/#access_token=token-value")
+            .expect("missing state URL");
+        assert!(sso_token_from_redirect(&missing, &redirect, "expected")
+            .err()
+            .is_some_and(|error| error.contains("request state")));
     }
 
     #[test]
@@ -1048,6 +1653,20 @@ mod tests {
     }
 
     #[test]
+    fn separates_token_rejection_from_permission_denial() {
+        let unauthorized = m3_response_error(reqwest::StatusCode::UNAUTHORIZED, b"");
+        assert!(unauthorized.contains("rejected the token"));
+
+        let forbidden = m3_response_error(
+            reqwest::StatusCode::FORBIDDEN,
+            br#"{"results":[{"errorCode":"M3-001","errorMessage":"Not authorized"}]}"#,
+        );
+        assert!(forbidden.contains("denied access"));
+        assert!(forbidden.contains("M3-001"));
+        assert!(!forbidden.contains("rejected the token"));
+    }
+
+    #[test]
     fn builds_tenant_scoped_mi_urls_with_context() {
         let config = parse_ionapi(CLIENT_IONAPI).expect("config");
         let url = mi_url(
@@ -1064,6 +1683,32 @@ mod tests {
         assert!(url.path().contains(";divi=002"));
         assert!(url.path().contains(";lanc=GB"));
         assert!(url.query().is_some_and(|query| query.contains("_rid=test")));
+    }
+
+    #[test]
+    fn restoring_the_same_credential_path_preserves_the_session() {
+        let path = Path::new("C:\\keys\\app.ionapi");
+        let inner = ConnectionInner {
+            summary: Some(IonConnectionSummary {
+                source_file: "app.ionapi".into(),
+                source_path: crate::project::display_path(path),
+                app_name: "App".into(),
+                host: "https://ion.example".into(),
+                tenant: "TENANT_DEV".into(),
+                grant_type: "authorization_code".into(),
+                auth_mode: "interactive_sso".into(),
+                service_account: false,
+                remembered: true,
+                client_id_hint: "clie…".into(),
+                redirect_uri: Some("http://localhost:8080".into()),
+            }),
+            ..Default::default()
+        };
+        assert!(loaded_credential_matches(&inner, path));
+        assert!(!loaded_credential_matches(
+            &inner,
+            Path::new("C:\\keys\\other.ionapi")
+        ));
     }
 
     #[test]

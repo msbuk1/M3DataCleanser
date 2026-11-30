@@ -47,7 +47,7 @@ What must change or retire:
 
 - The hard-coded sample inspection is not the product validator.
 - The current page is a connection/metadata prototype, not the workbench shell.
-- The interactive SSO browser profile is a development tool; release 1 uses a backend-service `.ionapi`.
+- Interactive SSO is a release option with an ephemeral browser profile; backend-service credentials remain supported.
 - AI, theme, plaintext settings, MAP/RECIPE sidecars, and the cloud browser-session spike are not release-1 parity.
 - The current metadata cache is tenant-only; the project model needs tenant + company (+ division/language where metadata varies).
 
@@ -65,7 +65,7 @@ What must change or retire:
 | `CleansingPlan` | Ordered actions, enable/disable, parameters, column trace, plan version. |
 | `ConversionTables` | Reference source, aliases, project overrides, coverage, fallback, target-length checks. |
 | `MigrationSet` | Target-run members, load order, dependencies, cross-checks, staleness. |
-| `Tenant` / `Metadata` | Backend-service auth, tenant/company/division, metadata snapshots, caches. |
+| `Tenant` / `Metadata` | Backend-service or interactive SSO auth, tenant/company/division, metadata snapshots, caches. |
 | `Approval` / `Upload` | Approval record, generated file, upload/cleanup receipts, execution identity. |
 | Python adapter | CSV/XLSX reading, pandas recipe execution, Excel writing. Nothing else. |
 
@@ -100,9 +100,9 @@ Every slice must end with all relevant checks green. A milestone is not complete
 3. **Python adapter tests** — protocol framing, CSV/XLSX read, all recipe operations, `src_row`, Excel writing.
 4. **Golden contract tests** — shared fixtures compare Python and Tauri outputs: cleaned table, issues, generated CSV, ERRORS/Audit rows.
 5. **Frontend checks** — `npm run check`, `npm run build`; add Vitest only for pure state logic that is hard to prove in Rust.
-6. **Tenant smoke tests** — non-production company/division, backend-service credential, metadata refresh, upload/list/cleanup.
+6. **Tenant smoke tests** - non-production company/division, backend-service or interactive SSO credential, metadata refresh, upload/list/cleanup.
 7. **Installer tests** — clean Windows 10/11 VM, WebView2 present/absent, Unicode/long paths, uninstall/reinstall.
-8. **Security tests** — no secret/token/row data in logs, no production SSO profile, tenant isolation, no remote auto-delete.
+8. **Security tests** - no secret/token/row data in logs, no persistent SSO profile, tenant isolation, no remote auto-delete.
 
 **Golden fixture layout**
 
@@ -156,7 +156,7 @@ Each slice is end-to-end: domain, persistence, UI, and tests. Slices can be deve
 | 3 | Cleansing plan and tables | Build, save, and preview an ordered plan with conversion tables | Python parity for recipes; coverage/length blocking |
 | 4 | Mapping and validation | Map fields, see blocking issues, export ERRORS + Audit | Every issue kind; golden comparison |
 | 5 | Migration set | See target pipelines in series with dependencies and cross-checks | Basic→Fac→Whs/PDS001 fixture; stale members |
-| 6 | Tenant and live metadata | Connect with a backend service, refresh metadata, work offline | No secret/SSO persistence; tenant isolation |
+| 6 | Tenant and live metadata | Connect with a backend service or interactive SSO, refresh metadata, work offline | No secret or persistent SSO profile; tenant isolation |
 | 7 | Read-only M3 records | Look up existing or loaded records by target key | Target-scoped, paged, no writes, no persistence |
 | 8 | Approval and evidence | Generate EVS100 CSV, approve a run, inspect the evidence chain | Deterministic export; approval invalidation |
 | 9 | Upload and handoff | Upload, verify, hand off to EVS100, clean up explicitly | Test-tenant upload/list/cleanup; receipts |
@@ -321,25 +321,25 @@ Each slice is end-to-end: domain, persistence, UI, and tests. Slices can be deve
 
 ### Slice 6 — Tenant connection and live metadata
 
-**Outcome:** A consultant connects with an administrator-provided backend-service `.ionapi`, sees tenant/company/division context, refreshes MI input metadata, and can prepare offline from a cached snapshot.
+**Outcome:** A consultant connects with an administrator-provided backend-service `.ionapi` or an interactive SSO `.ionapi`, sees tenant/company/division context, refreshes MI input metadata, and can prepare offline from a cached snapshot.
 
-**Status:** locally implemented, packaged, and exercised with a cached MI snapshot; see `docs/slice6-results.md`. A real tenant refresh is blocked until a backend-service `.ionapi` is supplied; the available development files only permit authorization-code SSO. MDP browsing remains advisory/development-only; MI input metadata is authoritative. Approval and upload gates remain Slice 8/9.
+**Status:** locally implemented, packaged, and verified live through interactive SSO; see `docs/slice6-results.md`. CRS610 and MMS200 returned live MI input snapshots, and the session survived navigation between workbench pages. Backend-service credentials remain supported but still need a live comparison. MDP browsing remains advisory/development-only; MI input metadata is authoritative. Approval and upload gates remain Slice 8/9.
 
 **Build**
 
-- Backend-service Authorized App only; `.ionapi` path and non-secret metadata; client secret stays in the file.
-- Client-credentials token in memory; no refresh token on disk; no production SSO profile.
+- Backend-service or interactive SSO Authorized App; `.ionapi` path and non-secret metadata; client secret and service-account keys stay in the file.
+- Client-credentials, service-account password, or interactive SSO token in memory; no refresh token on disk; no persistent SSO profile.
 - Tenant connection UI in **Settings**; metadata browsing in **Reference**; cache/snapshot controls in Settings.
 - Tenant/company binding; division per target run; rebind/switch rules; approval invalidation.
 - MI input metadata from `MRS001MI/LstAdtFieldInf`; MDP program/table metadata advisory.
 - Metadata snapshots: host, tenant, company, division, language, version, content hash; refresh on connect + manual; age/version visible.
 - Caches scoped to tenant/company/division/language; offline use; explicit clear; no cross-tenant reuse.
-- Remove the interactive SSO path from the release build; keep any dev-only tool clearly separated.
+- Release interactive SSO in Settings with an ephemeral WebView2 profile and memory-only token; keep the legacy prototype clearly separated.
 
 **Testable milestones**
 
 1. **Credential safety** — `.ionapi` parse returns no secret to the frontend; logs and errors contain no secret/token; token is memory-only. Pass: Rust tests + log scan.
-2. **No production SSO** — release build has no persistent SSO profile or browser-cookie dependency. Pass: build/config test + manual check.
+2. **No persistent SSO** - the release build has no persistent SSO profile; interactive sign-in uses an ephemeral profile that is removed when the window closes. Pass: build/config test + manual check.
 3. **Tenant binding** — project tenant/company is fixed; switching requires rebind; rebind clears live metadata and invalidates approvals. Pass: binding tests.
 4. **Division scope** — multiple divisions per company work; each run records its division; changing a division invalidates that run. Pass: scope fixtures.
 5. **Metadata authority** — MI input metadata drives mapping/validation; fixture snapshots cannot approve; MDP differences are advisory. Pass: metadata-authority tests.
@@ -440,7 +440,7 @@ Each slice is end-to-end: domain, persistence, UI, and tests. Slices can be deve
 - Golden fixture suite from the Python app; Tauri contract tests.
 - Clean-VM installer checks; WebView2 present/absent; Unicode/long paths; uninstall/reinstall.
 - 10,000-row performance and memory checks; previews, plan apply, validation, export.
-- Security review: no secrets/tokens in logs, no production SSO profile, tenant isolation, no remote auto-delete, redacted support bundle.
+- Security review: no secrets/tokens in logs, no persistent SSO profile, tenant isolation, no remote auto-delete, redacted support bundle.
 - User documentation, release notes, known limitations, support-bundle instructions.
 - Legacy Python retirement: tag the legacy application/UI (`app/`, `tests/`) as `legacy-python-reference`, remove it from the release artifact, and keep it as a read-only oracle. The Python sidecar adapter (`python_adapter/`) stays bundled and supported.
 
@@ -467,7 +467,7 @@ Each slice is end-to-end: domain, persistence, UI, and tests. Slices can be deve
 - [ ] MMS200 Basic → Fac → Whs and PDS001 cross-checks pass; CRS610/CRS620 single-target fixtures pass.
 - [ ] Duplicate keys, key spaces, length overflow, code tables, defaults, and duplicate mappings produce the expected issues.
 - [ ] ERRORS keeps seven columns; Audit carries before/after, stage, recipe step, dedupe rows, hashes, and snapshots.
-- [ ] Backend-service `.ionapi` only; no secret/token on disk or in logs; no production SSO profile.
+- [ ] Backend-service or interactive SSO `.ionapi`; no secret/token on disk or in logs; no persistent SSO profile.
 - [ ] Project binds tenant + company; divisions are per run; caches are scoped and clearable.
 - [ ] Approval requires a live metadata snapshot and no error-severity issues.
 - [ ] EVS100 CSV is deterministic, correctly named, and excludes `src_row`.
@@ -493,9 +493,9 @@ Each slice is end-to-end: domain, persistence, UI, and tests. Slices can be deve
 
 **Security**
 
-- Backend-service credential only; `.ionapi` secret stays in the administrator-controlled file.
+- Backend-service or interactive SSO credential; `.ionapi` secret and service-account keys stay in the administrator-controlled file.
 - `.ionapi` files are gitignored and never committed; project artifacts contain only non-secret tenant/client metadata.
-- Tokens memory-only; no refresh token, SSO cookie profile, or secret in project artifacts/logs.
+- Tokens memory-only; interactive SSO uses an ephemeral WebView2 profile removed on window close; no refresh token or persistent SSO profile in project artifacts/logs.
 - Tenant/company binding; divisions per run; caches tenant/company scoped; no cross-tenant reuse.
 - Project folders use Windows ACLs; recommend BitLocker; warn on network/removable drives. No app-level encryption in release 1; projects stay portable.
 - Logs metadata-only; support bundles opt-in, previewed, redacted; no telemetry.
@@ -527,7 +527,7 @@ Each slice is end-to-end: domain, persistence, UI, and tests. Slices can be deve
 | OneDrive/network source locks | Read-only source access; temp Parquet in app cache; retry with a clear error. |
 | Tenant metadata variance | Snapshot host/tenant/company/division/language; offline cache; approval blocked without a snapshot. |
 | Division-specific metadata | Cache key includes division/language where metadata varies; test in the tenant. |
-| Backend-service provisioning | Administrator creates the Authorized App and integration user; provide a test tenant early. |
+| Credential provisioning | Administrator creates the backend-service or interactive SSO Authorized App; interactive sign-in can use an existing Web app and the consultant's M3 account. Provide a test tenant early. |
 | `M3BE-FileAdmin` breadth | Dedicated integration user; least-privilege MI/EVS100 grants; monitor use. |
 | Read lookup permissions | Grant only the curated `Lst`/`Get` transactions; no Add/Change; test denial and pagination. |
 | EVS100 async semantics | Manual option 20 is the release path; API trigger is pilot-only; no row-success claim. |
@@ -556,5 +556,5 @@ Each slice is end-to-end: domain, persistence, UI, and tests. Slices can be deve
 3. Slice 3 is locally implemented; see `docs/slice3-results.md`. The plan, recipes, conversion tables, column trace, and plan cache are green.
 4. Slice 4 is locally implemented; see `docs/slice4-results.md`. Mapping, context, customer identity, validation, ERRORS/Audit export, and the Reference contract browser are green.
 5. Slice 5 is locally implemented; see `docs/slice5-results.md`. The migration-set canvas, load order, dependency checks, staleness, and explicit target removal are green.
-6. Slice 6 is locally implemented; see `docs/slice6-results.md`. Backend-service authentication, tenant/company binding, MI input snapshots, scoped offline cache, and Reference/Settings surfaces are green. Live tenant capture waits for an administrator-provided backend-service `.ionapi`. Keep `/prototype/connection` development-only; it is not the release shell.
-7. Start Slice 7 (read-only M3 record lookup) when the backend-service credential and tenant read transactions are confirmed. Keep the approval gate in Slice 8 and upload in Slice 9.
+6. Slice 6 is verified live through interactive SSO; see `docs/slice6-results.md`. CRS610 and MMS200 returned live MI input snapshots, session restore and 401/403 handling are fixed, and the scoped offline cache is in place. The release Settings panel owns interactive sign-in; `/prototype/connection` remains a legacy development tool. Backend-service parity still needs an administrator-provided credential.
+7. Start Slice 7 (read-only M3 record lookup) when the tenant read transactions are confirmed. Keep the approval gate in Slice 8 and upload in Slice 9.

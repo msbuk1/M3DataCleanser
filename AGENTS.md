@@ -56,10 +56,9 @@ Ask the user **one decision at a time**, in plain English.
 
 ## M3 connectivity and secrets
 
-- Release 1 uses an administrator-provided **backend-service** `.ionapi` with client credentials. The client secret stays in that file and must never be logged, returned to the frontend, copied into app config, or committed.
+- Release 1 supports an administrator-provided **backend-service** `.ionapi` (client credentials or service-account password) and an **interactive SSO** `.ionapi`. The client secret and service-account keys stay in that file and must never be logged, returned to the frontend, copied into app config, or committed.
 - `.ionapi` files are gitignored.
-- Bearer tokens stay in memory; caches and remembered paths go in the app-local data directory. No refresh token or production SSO cookie profile is persisted.
-- The interactive SSO browser profile is a development-only tool; it must not be on the release authentication path.
+- Bearer tokens stay in memory; caches and remembered paths go in the app-local data directory. Interactive sign-in uses an ephemeral WebView2 profile that is removed when the window closes; no refresh token or persistent SSO profile is written.
 - MI input metadata is the mapping authority. MDP table metadata is advisory physical context.
 - Metadata and table caches must be tenant/company-scoped, plus division/language where metadata varies, and usable offline; never reuse another tenant’s or company’s cache.
 - A project binds to one tenant and company; divisions vary per target run and are recorded with the run.
@@ -92,7 +91,7 @@ npm.cmd run prototype:connection
 npm.cmd run tauri build
 ```
 
-`prototype:connection` starts the development-only interactive SSO prototype; it is not the release authentication path.
+`prototype:connection` starts the legacy development SSO prototype; the release path is Settings → interactive sign-in.
 
 ## Working style
 

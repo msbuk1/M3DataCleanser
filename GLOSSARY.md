@@ -163,8 +163,13 @@ describe the Tauri product; where the two differ, the workbench term is explicit
   snapshots and caches are scoped to the tenant/company and, where applicable,
   the division and language.
 - **Backend-service credential** — the administrator-provided `.ionapi` used
-  with the client-credentials grant. The client secret stays in the file;
-  access tokens stay in memory.
+  with the client-credentials or service-account password grant. The client
+  secret and service-account keys stay in the file; access tokens stay in
+  memory.
+- **Interactive SSO credential** — the administrator-provided `.ionapi` for an
+  authorization-code Authorized App. The app opens a sign-in window with an
+  ephemeral WebView2 profile, keeps the bearer token in memory, and removes the
+  profile when the window closes.
 - **Execution identity** — the identity M3 will attribute an upload or import
   to. It is distinct from the approving human, the operator, and the
   authenticated service account.

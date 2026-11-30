@@ -1,0 +1,224 @@
+# Tenant access request — interactive SSO and read authorization
+
+**Date:** 2026-11-30
+**Environment:** `ICSGDENA002_DEV`
+**ION API host:** `https://mingle-ionapi.inforcloudsuite.com`
+**Purpose:** unblock live verification of Slice 6 (tenant connection + MI metadata)
+and Slice 7 (read-only M3 record lookup).
+
+## Current status
+
+The two development `.ionapi` files available on this machine
+(`Odin_SDK_DEV.ionapi`, `H5SDK_DEV.ionapi`) are **Authorization Code** apps. A
+client-credentials token request returns:
+
+```text
+unsupported_grant_type: Unsupported grant type client_credentials.
+Expected one of authorization_code
+```
+
+The workbench now supports **interactive SSO** as a release option, so those
+authorization-code registrations can be used directly: choose the `.ionapi`,
+click **Sign in and test**, and complete the M3 sign-in. The token stays in
+memory and the ephemeral WebView2 profile is removed when the window closes.
+
+Live verification succeeded on 2026-11-30 as `MATBRO25`, company `750`,
+division `AAA`, language `GB`. CRS610 and MMS200 returned live MI snapshots.
+MMS200 initially returned a 403 for run division `001`; use a division the
+signed-in user can access.
+
+A **backend-service** Authorized App is still useful for a dedicated integration
+identity and future unattended work. The app supports both backend-service grant
+styles:
+
+- `client_credentials` when the `.ionapi` has `ci`/`cs`;
+- `password` with a service account when the `.ionapi` also has `saak`/`sask`.
+
+The remaining tenant request is read authorization and the exact read-transaction
+confirmations. The backend-service app is optional.
+
+---
+
+## Optional request for a backend-service credential
+
+> Please create a **new** Authorized App in ION API for the M3 Migration
+> Workbench. Please do not reuse an existing Web, Mobile, or desktop app; those
+> only support interactive authorization-code login.
+>
+> - **Type:** Backend Service
+> - **Name:** `M3MIGRATION_WORKBENCH_DEV`
+> - **Grant Type:** Client Credentials if the tenant supports it; otherwise
+>   Password Credentials with a dedicated service account.
+> - **API access:** the tenant's M3 API (`.../M3/m3api-rest/v2/execute/...`).
+> - **Download:** the `.ionapi` credential. If using Password Credentials, use
+>   **Download Credentials → Create Service Account** so the file contains
+>   `saak` and `sask`.
+> - **M3 read access:** the service account needs `MNS150MI/GetUserData` and
+>   `MRS001MI/LstAdtFieldInf`, for company `750` and division `AAA` (confirm if
+>   different). No Add/Change access is needed.
+> - **Delivery:** place the file on the workstation or an approved secure share
+>   and send only the path. Do not email or chat the file contents.
+
+## Optional copy-paste request for a backend-service credential
+
+> Hello,
+>
+> Interactive SSO is now verified for the **M3 Migration Workbench** in the
+> `ICSGDENA002_DEV` environment, so this request is optional. We would still like
+> a dedicated backend-service identity for future unattended work and a clean
+> separation from the consultant's M3 account.
+>
+> Please create a **Backend Service** Authorized App for this integration and
+> provide its `.ionapi` file. The app should use the **Client Credentials** grant
+> if the tenant's ION API version supports it; otherwise use **Password
+> Credentials** with a dedicated service account (the `.ionapi` will then include
+> `saak`/`sask`). It must not be an Authorization Code or Web app.
+>
+> Please also confirm:
+>
+> 1. The app is entitled to the **M3 API** used by this tenant
+>    (`.../M3/m3api-rest/v2/execute/...`).
+> 2. The dedicated M3 integration user, and that it has read-only API access to
+>    the transactions listed below. No Add/Change MI access is needed.
+> 3. The non-production company, division, and language to use. The existing
+>    development context is company `750`, division `AAA`; tell us if that is
+>    still correct for this work.
+> 4. The exact read transaction names exposed by MRS001 for CRS610MI, CRS620MI,
+>    MMS200MI, and PDS001MI, so we configure only tenant-approved reads.
+> 5. Pagination limits (`maxrecs` cap), rate limits, and the M3 audit identity
+>    recorded for those reads.
+>
+> Please do not send the `.ionapi` secret by email or chat. Place the file in the
+> agreed local or secure-share location and tell us the path; the app reads it
+> locally and remembers only the path.
+>
+> Thank you.
+
+---
+
+## How to tell which kind of file you have
+
+Do not open the file in a chat or paste its contents. These non-secret markers
+are enough to identify the registration:
+
+| Marker | Authorization Code app | Backend Service app |
+|---|---|---|
+| `ru` (redirect URI) | Present, often `http://localhost:8080` | Absent |
+| `oa` (authorization path) | `authorization.oauth2` | Not used for the token call |
+| `saak` / `sask` | Absent | Present for the Password Credentials grant |
+| Token `grant_type` | `authorization_code` | `client_credentials` or `password` |
+
+A file that still contains a redirect URI is an Authorization Code app, even if
+its filename says "backend" or it was downloaded from the same ION API page. The
+app registration type is what the authorization server enforces.
+
+PowerShell check that prints only non-secret markers:
+
+```powershell
+$j = Get-Content .\your-file.ionapi -Raw | ConvertFrom-Json
+[pscustomobject]@{
+  Name = $j.cn
+  TypeMarker = $j.dt
+  AuthorizationPath = $j.oa
+  RedirectUri = $j.ru
+  HasServiceAccountKeys = [bool]$j.saak -and [bool]$j.sask
+}
+```
+
+## Required app and access
+
+### 1. Authorized App
+
+- **Type:** Backend Service.
+- **Grant:** Client Credentials where available; otherwise Password Credentials.
+- **Not:** Authorization Code, Web, or Mobile.
+- **Suggested name:** `M3MIGRATION_WORKBENCH_DEV` (or the tenant's naming standard).
+
+**Download the credential correctly.** On the app row, choose **Download
+Credentials → Create Service Account**, enter the M3 integration user name, and
+download. A backend-service file for the password grant must contain `saak` and
+`sask`. A download without a service account has only `ci`/`cs`; the app then
+tries `client_credentials`, which older tenants reject with
+`Expected one of authorization_code`. If **Create Service Account** is not
+offered, the app was created as a Web app; recreate it as Backend Service.
+
+### 2. API entitlement
+
+The app calls the tenant-scoped M3 MI route:
+
+```text
+https://mingle-ionapi.inforcloudsuite.com/ICSGDENA002_DEV/M3/m3api-rest/v2/execute/<program>/<transaction>
+```
+
+The Authorized App must be allowed to call the tenant's **M3 API**. The workbench
+does not call any other ION API service.
+
+### 3. M3 integration user (read-only)
+
+A dedicated user is preferred over a named consultant so the audit trail is
+stable. Requested access:
+
+| Purpose | Program | Transaction | Access |
+|---|---|---|---|
+| Connection / context check | `MNS150MI` | `GetUserData` | Read |
+| MI input metadata | `MRS001MI` | `LstAdtFieldInf` (`TRTP=I`) | Read |
+| Customer existence check | `CRS610MI` | `GetBasicData` (confirm) | Read |
+| Supplier existence check | `CRS620MI` | `GetBasicData` (confirm) | Read |
+| Item basic check | `MMS200MI` | `GetItmBasic` (confirm) | Read |
+| Item facility check | `MMS200MI` | facility read transaction (confirm) | Read |
+| Item warehouse check | `MMS200MI` | warehouse read transaction (confirm) | Read |
+| Product structure check | `PDS001MI` | read transaction (confirm) | Read |
+
+The app never calls `Add*`, `Upd*`, `Dlt*`, or any other write transaction.
+EVS100 performs the business-data write, outside the app.
+
+### 4. Confirmations
+
+- Non-production **company**, **division**, and **language**.
+- Whether `MRS001MI/LstAdtFieldInf` varies by division or language in this tenant.
+- The exact CRS610MI / CRS620MI / MMS200MI / PDS001MI read transaction names and
+  their key fields.
+- The `maxrecs` cap and whether paging uses `_start`/`_rows` or another cursor.
+- Which M3 user is recorded for API reads.
+- Whether the tenant's ION API issues `client_credentials` backend-service files
+  or service-account `saak`/`sask` files.
+
+---
+
+## Delivery and secret handling
+
+- Do **not** paste the `.ionapi` contents into chat, email, a ticket, or source
+  control.
+- Put the file on the workstation or an approved secure share and provide only
+  the path.
+- `.ionapi` files are gitignored in this repository.
+- The app keeps the client secret and service-account keys in memory only. It
+  remembers the file path in the app-local data directory and never returns the
+  secret to the frontend, logs, project files, or installer.
+- Access tokens are memory-only; no refresh token or SSO cookie profile is
+  persisted on the release path.
+
+---
+
+## Acceptance check once the file is available
+
+1. **Load** — Settings → load the `.ionapi`; the summary shows app name, host,
+   tenant, grant type, and a masked client ID. No secret is displayed.
+2. **Connect** — test connection; `MNS150MI/GetUserData` returns the integration
+   user, company, division, language, and date format.
+3. **Bind and refresh** — bind a project to the confirmed company; refresh MI
+   metadata for a target; confirm the snapshot hash, scope line, and live field
+   rules (for example `ITNO` length/required) in Reference.
+4. **Read lookup** — query a known customer and supplier by key; confirm paged
+   results, empty state, permission error, and that no write call is made.
+5. **Offline** — restart without the network; the cached snapshot still validates.
+   Clear the cache; validation becomes stale and the template fallback is shown.
+
+## What this unblocks
+
+- **Slice 6:** real `MRS001MI/LstAdtFieldInf` capture, live-vs-template contract
+  resolution, and offline cache verification against the tenant.
+- **Slice 7:** target-scoped `Lst`/`Get` lookup with tenant-approved read
+  transactions and paged, session-only results.
+- **Slice 8/9:** the approval gate and upload path still land after these; the
+  read access does not grant write access.

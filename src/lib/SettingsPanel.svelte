@@ -1,10 +1,12 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
+  import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { open } from "@tauri-apps/plugin-dialog";
   import { onMount } from "svelte";
 
   import type {
     IonConnectionStatus,
+    IonConnectionSummary,
     MetadataRefreshResult,
     MetadataStatus,
     ProjectSnapshot,
@@ -29,13 +31,34 @@
   let localError = $state("");
   let lastRefresh = $state<MetadataRefreshResult | null>(null);
   let loadedProjectId = $state("");
+  let ssoPending = $state(false);
+  let ssoError = $state("");
 
   let binding = $derived(project?.manifest.tenant ?? null);
   let targets = $derived(metadata?.targets ?? []);
   let canRefresh = $derived(Boolean(binding && connection?.loaded && metadata?.scope_matches));
 
   onMount(() => {
+    let unlisten: UnlistenFn[] = [];
+    Promise.all([
+      listen("ion-sso-complete", () => {
+        void finishSso();
+      }),
+      listen<string>("ion-sso-failed", (event) => {
+        failSso(event.payload);
+      }),
+      listen("ion-sso-cancelled", () => {
+        cancelSso();
+      }),
+    ])
+      .then((stops) => {
+        unlisten = stops;
+      })
+      .catch((reason) => {
+        localError = String(reason);
+      });
     void restore();
+    return () => unlisten.forEach((stop) => stop());
   });
 
   $effect(() => {
@@ -85,10 +108,14 @@
         filters: [{ name: "ION API credential", extensions: ["ionapi"] }],
       });
       if (!selected || Array.isArray(selected)) return;
-      await invoke("ion_load", { path: selected });
+      const summary = await invoke<IonConnectionSummary>("ion_load", { path: selected });
       connection = await invoke<IonConnectionStatus>("ion_status");
       await refreshMetadataStatus();
-      onnotice("Backend-service .ionapi loaded. Connect to request a token.");
+      onnotice(
+        summary.auth_mode === "interactive_sso"
+          ? "Interactive SSO credential loaded. Sign in to continue."
+          : "Backend-service credential loaded. Connect to request a token.",
+      );
     } catch (reason) {
       localError = String(reason);
     } finally {
@@ -97,6 +124,10 @@
   }
 
   async function connect() {
+    if (connection?.summary?.auth_mode === "interactive_sso") {
+      await signIn();
+      return;
+    }
     busy = "connect";
     localError = "";
     try {
@@ -105,28 +136,89 @@
         division: division.trim() || null,
         language: language.trim() || null,
       });
-      await refreshMetadataStatus();
-      if (connection.connected && project && binding && metadata?.scope_matches) {
-        lastRefresh = await invoke<MetadataRefreshResult>("metadata_refresh", {
-          targetRunId: null,
-        });
-        await refreshMetadataStatus();
-        onnotice(
-          `Connected to ${connection.summary?.tenant ?? "the tenant"} as ${connection.user_id ?? "the service account"}. ` +
-            `MI metadata: ${lastRefresh.refreshed} refreshed, ${lastRefresh.unchanged} unchanged, ${lastRefresh.errors} failed.`,
-        );
-      } else {
-        onnotice(
-          connection.connected
-            ? `Connected to ${connection.summary?.tenant ?? "the tenant"} as ${connection.user_id ?? "the service account"}.`
-            : connection.message,
-        );
-      }
+      await afterConnected();
     } catch (reason) {
       localError = String(reason);
     } finally {
       busy = "";
     }
+  }
+
+  async function signIn() {
+    busy = "sso";
+    localError = "";
+    ssoError = "";
+    ssoPending = true;
+    try {
+      await invoke("ion_start_sso", {
+        company: company.trim() || null,
+        division: division.trim() || null,
+        language: language.trim() || null,
+      });
+      onnotice("Complete sign-in in the ION API window.");
+    } catch (reason) {
+      ssoPending = false;
+      busy = "";
+      localError = String(reason);
+    }
+  }
+
+  async function finishSso() {
+    ssoPending = false;
+    busy = "";
+    localError = "";
+    try {
+      connection = await invoke<IonConnectionStatus>("ion_status");
+      if (connection.company) company = connection.company;
+      if (connection.division) division = connection.division;
+      if (connection.language) language = connection.language;
+      await afterConnected();
+    } catch (reason) {
+      localError = String(reason);
+    }
+  }
+
+  function failSso(message: string) {
+    ssoPending = false;
+    busy = "";
+    ssoError = message;
+    localError = message;
+    onerror(message);
+  }
+
+  function cancelSso() {
+    ssoPending = false;
+    busy = "";
+    ssoError = "";
+    localError = "Sign-in was cancelled.";
+    onnotice("Sign-in was cancelled.");
+  }
+
+  async function afterConnected() {
+    await refreshMetadataStatus();
+    if (connection?.connected && project && binding && metadata?.scope_matches) {
+      lastRefresh = await invoke<MetadataRefreshResult>("metadata_refresh", {
+        targetRunId: null,
+      });
+      await refreshMetadataStatus();
+      onnotice(
+        `Connected to ${connection.summary?.tenant ?? "the tenant"} as ${connection.user_id ?? "the signed-in user"}. ` +
+          `MI metadata: ${lastRefresh.refreshed} refreshed, ${lastRefresh.unchanged} unchanged, ${lastRefresh.errors} failed.`,
+      );
+    } else {
+      onnotice(
+        connection?.connected
+          ? `Connected to ${connection.summary?.tenant ?? "the tenant"} as ${connection.user_id ?? "the signed-in user"}.`
+          : connection?.message ?? "Connection did not complete.",
+      );
+    }
+  }
+
+  function authModeLabel(mode: string | undefined): string {
+    if (mode === "interactive_sso") return "Interactive SSO";
+    if (mode === "service_account") return "Service-account password";
+    if (mode === "client_credentials") return "Client credentials";
+    return "—";
   }
 
   async function bindProject() {
@@ -201,7 +293,7 @@
   async function forget() {
     if (
       !window.confirm(
-        "Forget the .ionapi path and the in-memory token? Cached metadata stays until you clear it.",
+        "Forget the .ionapi path, the in-memory token, and any sign-in data? Cached metadata stays until you clear it.",
       )
     ) {
       return;
@@ -238,8 +330,8 @@
     <header>
       <div>
         <p class="eyebrow">TENANT CONNECTION</p>
-        <h2>Backend-service credential</h2>
-        <p>The release path uses an administrator-provided <code>.ionapi</code> with client credentials or service-account keys. The secret stays in that file.</p>
+        <h2>ION API credential</h2>
+        <p>Use an administrator-provided backend-service <code>.ionapi</code>, or an interactive SSO registration. Secrets stay in the file; tokens stay in memory.</p>
       </div>
       <span class="badge" class:ok={Boolean(connection?.connected)} class:loaded={Boolean(connection?.loaded && !connection?.connected)}>
         {connection?.connected ? "Connected" : connection?.loaded ? "Loaded" : "Not loaded"}
@@ -251,7 +343,7 @@
         <div><dt>Application</dt><dd>{connection.summary.app_name}</dd></div>
         <div><dt>Host</dt><dd>{connection.summary.host}</dd></div>
         <div><dt>Tenant</dt><dd>{connection.summary.tenant}</dd></div>
-        <div><dt>Grant</dt><dd>{connection.summary.grant_type === "password" ? "Service-account password" : "Client credentials"}</dd></div>
+        <div><dt>Method</dt><dd>{authModeLabel(connection.summary.auth_mode)}</dd></div>
         <div><dt>Client</dt><dd>{connection.summary.client_id_hint}</dd></div>
         <div><dt>File</dt><dd class="ellipsis" title={connection.summary.source_path}>{connection.summary.source_file}</dd></div>
         {#if connection.connected}
@@ -261,7 +353,7 @@
         {/if}
       </dl>
     {:else}
-      <p class="muted">No credential file is loaded. Choose the backend-service <code>.ionapi</code> supplied by the M3 administrator.</p>
+      <p class="muted">No credential file is loaded. Choose the <code>.ionapi</code> supplied by the M3 administrator. Interactive registrations open a sign-in window; backend-service registrations connect directly.</p>
     {/if}
 
     <div class="connect-grid">
@@ -281,12 +373,22 @@
 
     <div class="actions">
       <button class="primary" onclick={chooseFile} disabled={busy !== ""}>Choose .ionapi</button>
-      <button class="secondary" onclick={connect} disabled={busy !== "" || !connection?.loaded}>
-        {busy === "connect" ? "Connecting…" : "Connect and test"}
-      </button>
+      {#if connection?.summary?.auth_mode === "interactive_sso"}
+        <button class="secondary" onclick={signIn} disabled={busy !== "" || !connection?.loaded}>
+          {busy === "sso" ? "Waiting for sign-in…" : connection?.connected ? "Sign in again" : "Sign in and test"}
+        </button>
+      {:else}
+        <button class="secondary" onclick={connect} disabled={busy !== "" || !connection?.loaded}>
+          {busy === "connect" ? "Connecting…" : "Connect and test"}
+        </button>
+      {/if}
       <button class="ghost" onclick={forget} disabled={busy !== "" || !connection?.loaded}>Forget</button>
     </div>
-    <p class="hint">{connection?.message ?? "Tokens are memory-only and are re-requested when they expire."}</p>
+    {#if ssoPending}
+      <p class="hint">Complete the sign-in in the ION API window. Close it to cancel.</p>
+    {:else}
+      <p class="hint">{ssoError || connection?.message || "Tokens are memory-only. Interactive sessions are re-established by signing in again."}</p>
+    {/if}
   </article>
 
   <article class="card">

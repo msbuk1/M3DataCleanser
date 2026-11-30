@@ -482,9 +482,11 @@ export type IonConnectionSummary = {
   host: string;
   tenant: string;
   grant_type: string;
+  auth_mode: "client_credentials" | "service_account" | "interactive_sso" | string;
   service_account: boolean;
   remembered: boolean;
   client_id_hint: string;
+  redirect_uri: string | null;
 };
 
 export type IonConnectionStatus = {

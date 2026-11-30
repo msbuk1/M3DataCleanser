@@ -116,21 +116,21 @@ The development connection/metadata/sample-inspection page is at `/prototype/con
 
 **Settings** is the release-1 connection surface:
 
-1. Choose the administrator-provided backend-service `.ionapi`.
-2. Connect/test with the service account's company, division, and language.
+1. Choose the administrator-provided `.ionapi`: a backend-service credential or an interactive SSO registration.
+2. Connect/test, or sign in and test, with the account's company, division, and language.
 3. Bind the project to the loaded host/tenant/company and metadata language.
 4. Refresh MI input metadata for the project targets.
 5. Keep the snapshot for offline preparation or clear the scoped cache explicitly.
 
-The client secret and optional service-account keys stay in the `.ionapi` file and Rust memory. Only the file path and non-secret tenant/client metadata are remembered in the app-local data directory. Access tokens are memory-only; no refresh token or SSO cookie profile is written. The app supports client-credentials files and backend-service files with `saak`/`sask`.
+The client secret and optional service-account keys stay in the `.ionapi` file and Rust memory. Only the file path and non-secret tenant/client metadata are remembered in the app-local data directory. Access tokens are memory-only; no refresh token is written. Interactive SSO uses an ephemeral WebView2 profile that is removed when the sign-in window closes. The app supports client-credentials files, backend-service files with `saak`/`sask`, and interactive authorization-code registrations.
 
 MI input metadata from `MRS001MI/LstAdtFieldInf` (`TRTP=I`) is authoritative for mapping and validation. Snapshots are immutable and scoped by ION host, tenant, company, division, language, program, transaction, and direction; the content hash in `validation/summary.json` identifies the exact snapshot used. Live `LENG`, `MAND`, `TYPE`, and `FLDP` override the template; template drift and MI `FILE`/`LNTH` lineage are advisory. Clearing the cache falls back to the template and makes prior validation stale. MDP browsing remains development-only and never overrides MI input rules.
 
-A real tenant refresh requires a backend-service `.ionapi`; the development files in this environment only allow authorization-code SSO. See `docs/slice6-results.md`.
+A real tenant refresh can use either a backend-service `.ionapi` or an interactive SSO `.ionapi`. Interactive SSO is now a release option; live CRS610 and MMS200 snapshots were captured with the signed-in user, and the session survives navigation between Project, Reference, and Settings. See `docs/slice6-results.md`.
 
-### Development-only ION API SSO prototype
+### Legacy ION API SSO prototype
 
-Development builds also include an experimental interactive SSO prototype at `/prototype/connection` (linked from Settings only in development):
+Development builds also include the original interactive SSO prototype at `/prototype/connection` (linked from Settings only in development):
 
 ```powershell
 npm run prototype:connection
@@ -140,11 +140,11 @@ npm run prototype:connection
 2. Click **Connect with ION API** and finish SSO.
 3. Click **Test ION API connection**.
 
-Rust captures the bearer token in memory and calls `MNS150MI/GetUserData` through the tenant-scoped ION API route. The app remembers only the `.ionapi` path and reuses a dedicated SSO browser profile; the bearer token remains memory-only. **Forget** clears both. The client secret is not stored in app state, logged, or sent to the frontend, and `.ionapi` files are gitignored.
+This prototype reuses a dedicated WebView2 profile and is kept as a development tool. The release path is **Settings → interactive sign-in**, which uses an ephemeral profile removed when the window closes and keeps the bearer token memory-only. In both paths the client secret is not stored in app state, logged, or sent to the frontend, and `.ionapi` files are gitignored.
 
-Verified against DEV tenant `ICSGDENA002_DEV`; see `docs/ionapi-connection-results.md`. This prototype is compiled only in development builds.
+Verified against DEV tenant `ICSGDENA002_DEV`; see `docs/ionapi-connection-results.md`. The prototype is compiled only in development builds.
 
-> This is a development-only interactive SSO prototype. Release 1 uses a backend-service `.ionapi` with client credentials and no persistent SSO profile; see `BUILD_PLAN.md` Slice 6.
+> Release 1 supports both backend-service credentials and interactive SSO. Interactive SSO uses no persistent profile; see `BUILD_PLAN.md` Slice 6.
 
 ### Development metadata browser
 
