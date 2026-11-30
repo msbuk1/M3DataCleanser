@@ -54,7 +54,7 @@ Svelte frontend
   → Rust/Polars paged preview and profile findings
 ```
 
-It proves the cross-language seam and Windows packaging path. It is not yet the full M3 cleansing application. The vertical-slice plan is in `BUILD_PLAN.md`; Slice 1–6 results are in `docs/slice1-results.md`, `docs/slice2-results.md`, `docs/slice3-results.md`, `docs/slice4-results.md`, `docs/slice5-results.md`, and `docs/slice6-results.md`, and packaging history is in `docs/packaging-results.md`.
+It proves the cross-language seam and Windows packaging path. It is not yet the full M3 cleansing application. The vertical-slice plan is in `BUILD_PLAN.md`; Slice 1–7 results are in `docs/slice1-results.md`, `docs/slice2-results.md`, `docs/slice3-results.md`, `docs/slice4-results.md`, `docs/slice5-results.md`, `docs/slice6-results.md`, and `docs/slice7-results.md`, and packaging history is in `docs/packaging-results.md`.
 
 Use the **Text** control in the top bar to scale the whole workbench (100–175%); the choice is remembered. The window starts maximized, and Source, Plan, Map & validate, and Approve & upload open as full-page workspace tabs, not floating dialogs. See `docs/ui-workspace-results.md`.
 
@@ -102,6 +102,8 @@ Each linked target also has **Map & validate**:
 - `M3_READY_*.csv`, `ERRORS_*.xlsx` with ERRORS and Audit sheets, plus MAPPING/PLAN snapshots.
 
 The **Reference** surface shows the resolved MI target contract read-only. When a bound project has a cached MI snapshot it shows the live input fields, snapshot age/quality, advisory template drift, and MI-provided table lineage; otherwise it falls back to the curated template. The mapping field inspector links directly to the relevant contract field.
+
+**Reference → M3 records** is a target-scoped, read-only existence check. Choose a target and one of its declared `Get`/`Lst` reads, enter the key or filter, and page through results of up to 100 rows. The query header shows tenant/company/division, program/transaction, the authenticated identity, timestamp, page, and row count. Only declared reads can run; there is no Add/Change path, and results are session-only. The declared reads are standard M3 transactions, with `CRS620MI/GetBasicData` and `PDS001MI/Get` still to be confirmed in MRS002 for the tenant. See `docs/slice7-results.md`.
 
 The project page also shows the **migration set**: the target runs in declared load order, their declared dependencies, validation health, and the latest cross-check result. Contract `cross_checks` are executed against the validated outputs, with keys trimmed and uppercased before comparison, so:
 
@@ -211,7 +213,7 @@ MI transaction metadata is the contract for validating mapping lengths, required
 
 > Release 1 scopes metadata caches to tenant/company and, where metadata varies, division/language. The current prototype's tenant-only path is a development limitation; see `BUILD_PLAN.md` Slice 6.
 
-> The workbench shell uses **Project / Reference / Settings**. Release tenant connection and scoped MI snapshots are in Settings/Reference; the development browser remains under `/prototype/connection`. Read-only M3 record lookup arrives in Slice 7.
+> The workbench shell uses **Project / Reference / Settings**. Release tenant connection and scoped MI snapshots are in Settings/Reference; the development browser remains under `/prototype/connection`. Read-only M3 record lookup is available in Reference → M3 records; live tenant queries still need read authorization.
 
 ### What the slice proved
 

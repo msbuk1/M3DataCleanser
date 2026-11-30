@@ -26,6 +26,36 @@
     }
   ],
   "note": "Need AddMatl doc for component lines (MTNO, MFSEQ, QTY)",
+  "reads": [
+    {
+      "id": "product-structure-head",
+      "label": "Product structure header",
+      "kind": "Get",
+      "program": "PDS001MI",
+      "transaction": "Get",
+      "context": [
+        "CONO",
+        "DIVI"
+      ],
+      "keys": [
+        "FACI",
+        "PRNO"
+      ],
+      "outputs": [
+        "FACI",
+        "PRNO",
+        "STRT",
+        "STAT",
+        "RESP",
+        "PRTX",
+        "UNMS",
+        "EOQT"
+      ],
+      "page_size": 1,
+      "status": "provisional",
+      "note": "Confirm PDS001MI/Get in MRS002 for this tenant before relying on the live lookup."
+    }
+  ],
   "fields": [
     {
       "name": "FACI",

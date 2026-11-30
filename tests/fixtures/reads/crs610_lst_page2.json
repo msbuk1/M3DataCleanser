@@ -1,0 +1,40 @@
+{
+  "nrOfFailedTransactions": 0,
+  "wasTerminated": false,
+  "results": [
+    {
+      "records": [
+        {
+          "CUNO": "1002",
+          "CUNM": "Second Page Customer",
+          "CUA1": "Test Street 2",
+          "TOWN": "Gothenburg",
+          "PONO": "41111",
+          "CSCD": "SE",
+          "CUTP": "1",
+          "STAT": "20"
+        },
+        {
+          "CUNO": "1003",
+          "CUNM": "Third Customer",
+          "CUA1": "Test Street 3",
+          "TOWN": "Uppsala",
+          "PONO": "75111",
+          "CSCD": "SE",
+          "CUTP": "1",
+          "STAT": "20"
+        },
+        {
+          "CUNO": "1004",
+          "CUNM": "Fourth Customer",
+          "CUA1": "Test Street 4",
+          "TOWN": "Linkoping",
+          "PONO": "58111",
+          "CSCD": "SE",
+          "CUTP": "1",
+          "STAT": "20"
+        }
+      ]
+    }
+  ]
+}

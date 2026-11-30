@@ -24,6 +24,33 @@
       ]
     }
   ],
+  "reads": [
+    {
+      "id": "item-facility",
+      "label": "Item facility record",
+      "kind": "Get",
+      "program": "MMS200MI",
+      "transaction": "GetItmFac",
+      "context": [
+        "CONO",
+        "DIVI"
+      ],
+      "keys": [
+        "FACI",
+        "ITNO"
+      ],
+      "outputs": [
+        "FACI",
+        "ITNO",
+        "ORCO",
+        "FANO",
+        "UCOS"
+      ],
+      "page_size": 1,
+      "status": "standard",
+      "note": "Standard M3 read. Tenant read authorization is checked at run time."
+    }
+  ],
   "fields": [
     {
       "name": "FACI",

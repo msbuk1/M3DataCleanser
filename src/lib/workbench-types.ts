@@ -346,6 +346,65 @@ export type TargetContractView = {
   metadata_error: string | null;
 };
 
+export type ReadFieldView = {
+  name: string;
+  label: string;
+  length: number | null;
+  required: boolean;
+};
+
+export type ReadDeclarationView = {
+  id: string;
+  label: string;
+  kind: "Get" | "Lst" | string;
+  program: string;
+  transaction: string;
+  keys: ReadFieldView[];
+  filters: ReadFieldView[];
+  paging: string[];
+  outputs: ReadFieldView[];
+  page_size: number;
+  status: "standard" | "provisional" | string;
+  note: string;
+};
+
+export type ReadContractSet = {
+  target_id: string;
+  target_label: string;
+  entity: string;
+  mi_program: string;
+  note: string;
+  reads: ReadDeclarationView[];
+};
+
+export type ReadPage = {
+  target_id: string;
+  target_label: string;
+  read_id: string;
+  label: string;
+  kind: string;
+  program: string;
+  transaction: string;
+  host: string;
+  tenant: string;
+  company: string;
+  division: string | null;
+  language: string | null;
+  scope: string;
+  authenticated_as: string | null;
+  criteria: Record<string, string>;
+  queried_at: number;
+  page: number;
+  page_size: number;
+  columns: ReadFieldView[];
+  rows: Record<string, string>[];
+  row_count: number;
+  has_more: boolean;
+  next_start: Record<string, string> | null;
+  status: string;
+  note: string;
+};
+
 export type Mapping = {
   schema_version: number;
   version: number;

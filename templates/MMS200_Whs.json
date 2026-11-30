@@ -29,6 +29,37 @@
       ]
     }
   ],
+  "reads": [
+    {
+      "id": "item-warehouse",
+      "label": "Item warehouse record",
+      "kind": "Get",
+      "program": "MMS200MI",
+      "transaction": "GetItmWhsBasic",
+      "context": [
+        "CONO",
+        "DIVI"
+      ],
+      "keys": [
+        "FACI",
+        "WHLO",
+        "ITNO"
+      ],
+      "outputs": [
+        "FACI",
+        "WHLO",
+        "ITNO",
+        "STAT",
+        "ORTY",
+        "STQT",
+        "ALQT",
+        "RESP"
+      ],
+      "page_size": 1,
+      "status": "standard",
+      "note": "Standard M3 read. Tenant read authorization is checked at run time."
+    }
+  ],
   "fields": [
     {
       "name": "WHLO",

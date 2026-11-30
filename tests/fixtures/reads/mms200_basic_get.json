@@ -1,0 +1,20 @@
+{
+  "nrOfFailedTransactions": 0,
+  "wasTerminated": false,
+  "results": [
+    {
+      "records": [
+        {
+          "ITNO": "A001",
+          "ITDS": "Nordic Test Item",
+          "ITTY": "01",
+          "ITGR": "MIG",
+          "UNMS": "PCS",
+          "STAT": "20",
+          "SALE": "1",
+          "RESP": "MIG"
+        }
+      ]
+    }
+  ]
+}

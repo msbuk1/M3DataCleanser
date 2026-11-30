@@ -17,6 +17,65 @@
     "legacy_CUNO": "YREF",
     "ALCU": "YREF[:10]"
   },
+  "reads": [
+    {
+      "id": "customer-by-number",
+      "label": "Customer by number",
+      "kind": "Get",
+      "program": "CRS610MI",
+      "transaction": "GetBasicData",
+      "context": [
+        "CONO",
+        "DIVI"
+      ],
+      "keys": [
+        "CUNO"
+      ],
+      "outputs": [
+        "CUNO",
+        "CUNM",
+        "CUA1",
+        "TOWN",
+        "PONO",
+        "CSCD",
+        "CUTP",
+        "STAT"
+      ],
+      "page_size": 1,
+      "status": "standard",
+      "note": "Standard M3 read. Tenant read authorization is checked at run time."
+    },
+    {
+      "id": "customers-by-number",
+      "label": "Customers from number",
+      "kind": "Lst",
+      "program": "CRS610MI",
+      "transaction": "LstByNumber",
+      "context": [
+        "CONO",
+        "DIVI"
+      ],
+      "filters": [
+        "CUNO"
+      ],
+      "paging": [
+        "CUNO"
+      ],
+      "outputs": [
+        "CUNO",
+        "CUNM",
+        "CUA1",
+        "TOWN",
+        "PONO",
+        "CSCD",
+        "CUTP",
+        "STAT"
+      ],
+      "page_size": 50,
+      "status": "standard",
+      "note": "Returns customers starting at the entered number, in pages of up to 100."
+    }
+  ],
   "fields": [
     {
       "name": "CUTM",

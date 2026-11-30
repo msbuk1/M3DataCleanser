@@ -1,0 +1,20 @@
+{
+  "nrOfFailedTransactions": 0,
+  "wasTerminated": false,
+  "results": [
+    {
+      "records": [
+        {
+          "SUNO": "S1001",
+          "SUNM": "Nordic Test Supplier",
+          "SUTY": "1",
+          "CSCD": "SE",
+          "ORTY": "P01",
+          "SUCL": "A",
+          "PHNO": "+46 8 000 000",
+          "ECAR": "AB"
+        }
+      ]
+    }
+  ]
+}

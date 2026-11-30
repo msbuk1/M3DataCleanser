@@ -351,6 +351,11 @@ Each slice is end-to-end: domain, persistence, UI, and tests. Slices can be deve
 
 ### Slice 7 — Read-only M3 record lookup
 
+**Status:** locally implemented and packaged; see `docs/slice7-results.md`. The
+tenant catalogue declares `CRS610`, `CRS620`, `MMS200`, and `PDS001` reads. Live
+queries remain pending tenant read authorization and MRS002 confirmation of the
+provisional `CRS620MI/GetBasicData` and `PDS001MI/Get` names.
+
 **Outcome:** A consultant can answer “does this customer/item already exist?” before load and “is it there?” after EVS100 without leaving the workbench or writing data.
 
 **Build**
@@ -561,5 +566,5 @@ Each slice is end-to-end: domain, persistence, UI, and tests. Slices can be deve
 4. Slice 4 is locally implemented; see `docs/slice4-results.md`. Mapping, context, customer identity, validation, ERRORS/Audit export, and the Reference contract browser are green.
 5. Slice 5 is locally implemented; see `docs/slice5-results.md`. The migration-set canvas, load order, dependency checks, staleness, and explicit target removal are green.
 6. Slice 6 is verified live through interactive SSO; see `docs/slice6-results.md`. CRS610 and MMS200 returned live MI input snapshots, session restore and 401/403 handling are fixed, and the scoped offline cache is in place. The release Settings panel owns interactive sign-in; `/prototype/connection` remains a legacy development tool. Backend-service parity still needs an administrator-provided credential.
-7. Slice 7 (read-only M3 record lookup) remains tenant-gated until the read transactions are confirmed.
+7. Slice 7 (read-only M3 record lookup) is locally implemented and packaged; see `docs/slice7-results.md`. The declared Get/Lst transactions are in the target templates, the Reference surface pages and rejects undeclared reads, and no write path is exposed. Live tenant queries still need read authorization and MRS002 confirmation of the two provisional transaction names.
 8. Slice 8 is locally implemented, packaged, and verified live; see `docs/slice8-results.md`. Slice 9 (upload, EVS100 handoff, explicit cleanup) is next; it depends on the approved file and the tenant file-API confirmations.

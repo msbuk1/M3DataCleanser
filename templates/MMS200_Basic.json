@@ -13,6 +13,65 @@
     "UNMS"
   ],
   "field_count": 106,
+  "reads": [
+    {
+      "id": "item-by-number",
+      "label": "Item by number",
+      "kind": "Get",
+      "program": "MMS200MI",
+      "transaction": "GetItmBasic",
+      "context": [
+        "CONO",
+        "DIVI"
+      ],
+      "keys": [
+        "ITNO"
+      ],
+      "outputs": [
+        "ITNO",
+        "ITDS",
+        "ITTY",
+        "ITGR",
+        "UNMS",
+        "STAT",
+        "SALE",
+        "RESP"
+      ],
+      "page_size": 1,
+      "status": "standard",
+      "note": "Standard M3 read. Tenant read authorization is checked at run time."
+    },
+    {
+      "id": "items-from-number",
+      "label": "Items from number",
+      "kind": "Lst",
+      "program": "MMS200MI",
+      "transaction": "LstItmBasic",
+      "context": [
+        "CONO",
+        "DIVI"
+      ],
+      "filters": [
+        "ITNO"
+      ],
+      "paging": [
+        "ITNO"
+      ],
+      "outputs": [
+        "ITNO",
+        "ITDS",
+        "ITTY",
+        "ITGR",
+        "UNMS",
+        "STAT",
+        "SALE",
+        "RESP"
+      ],
+      "page_size": 50,
+      "status": "standard",
+      "note": "Returns items starting at the entered number, in pages of up to 100."
+    }
+  ],
   "fields": [
     {
       "name": "STAT",

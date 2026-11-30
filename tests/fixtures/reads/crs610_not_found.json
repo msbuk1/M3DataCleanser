@@ -1,0 +1,11 @@
+{
+  "nrOfFailedTransactions": 1,
+  "wasTerminated": false,
+  "results": [
+    {
+      "errorCode": "RecordNotFound",
+      "errorMessage": "Record not found",
+      "errorField": "CUNO"
+    }
+  ]
+}

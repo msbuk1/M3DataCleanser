@@ -1,0 +1,17 @@
+{
+  "nrOfFailedTransactions": 0,
+  "wasTerminated": false,
+  "results": [
+    {
+      "records": [
+        {
+          "FACI": "AAA",
+          "ITNO": "A001",
+          "ORCO": "SE",
+          "FANO": "0",
+          "UCOS": "12.50"
+        }
+      ]
+    }
+  ]
+}

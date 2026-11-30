@@ -1,0 +1,21 @@
+{
+  "nrOfFailedTransactions": 0,
+  "wasTerminated": false,
+  "results": [
+    {
+      "records": [
+        {
+          "CUNO": "1001",
+          "CUNM": "Nordic Test Customer",
+          "CUA1": "Test Street 1",
+          "TOWN": "Stockholm",
+          "PONO": "11122",
+          "CSCD": "SE",
+          "CUTP": "1",
+          "STAT": "20",
+          "SECRET": "must never reach the frontend"
+        }
+      ]
+    }
+  ]
+}

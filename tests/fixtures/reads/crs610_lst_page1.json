@@ -1,0 +1,40 @@
+{
+  "nrOfFailedTransactions": 0,
+  "wasTerminated": false,
+  "results": [
+    {
+      "records": [
+        {
+          "CUNO": "1000",
+          "CUNM": "Page start customer",
+          "CUA1": "Start Street 1",
+          "TOWN": "Malmo",
+          "PONO": "21111",
+          "CSCD": "SE",
+          "CUTP": "1",
+          "STAT": "20"
+        },
+        {
+          "CUNO": "1001",
+          "CUNM": "Nordic Test Customer",
+          "CUA1": "Test Street 1",
+          "TOWN": "Stockholm",
+          "PONO": "11122",
+          "CSCD": "SE",
+          "CUTP": "1",
+          "STAT": "20"
+        },
+        {
+          "CUNO": "1002",
+          "CUNM": "Second Page Customer",
+          "CUA1": "Test Street 2",
+          "TOWN": "Gothenburg",
+          "PONO": "41111",
+          "CSCD": "SE",
+          "CUTP": "1",
+          "STAT": "20"
+        }
+      ]
+    }
+  ]
+}

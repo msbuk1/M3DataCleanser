@@ -13,6 +13,35 @@
     "CUCD"
   ],
   "field_count": 103,
+  "reads": [
+    {
+      "id": "supplier-by-number",
+      "label": "Supplier by number",
+      "kind": "Get",
+      "program": "CRS620MI",
+      "transaction": "GetBasicData",
+      "context": [
+        "CONO",
+        "DIVI"
+      ],
+      "keys": [
+        "SUNO"
+      ],
+      "outputs": [
+        "SUNO",
+        "SUNM",
+        "SUTY",
+        "CSCD",
+        "ORTY",
+        "SUCL",
+        "PHNO",
+        "ECAR"
+      ],
+      "page_size": 1,
+      "status": "provisional",
+      "note": "Confirm CRS620MI/GetBasicData in MRS002 for this tenant before relying on the live lookup."
+    }
+  ],
   "fields": [
     {
       "name": "SUNO",

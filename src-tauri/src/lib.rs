@@ -7,6 +7,7 @@ mod customer;
 mod inspection;
 #[cfg(debug_assertions)]
 mod ionapi_prototype;
+mod lookup;
 mod mapping;
 mod metadata;
 mod migration;
@@ -140,6 +141,8 @@ pub fn run() {
             connection::ion_start_sso,
             connection::ion_status,
             connection::ion_forget,
+            lookup::read_contracts,
+            lookup::read_lookup,
             metadata::metadata_status,
             metadata::metadata_refresh,
             metadata::metadata_clear,
@@ -213,6 +216,8 @@ pub fn run() {
         connection::ion_start_sso,
         connection::ion_status,
         connection::ion_forget,
+        lookup::read_contracts,
+        lookup::read_lookup,
         metadata::metadata_status,
         metadata::metadata_refresh,
         metadata::metadata_clear,

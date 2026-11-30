@@ -118,6 +118,38 @@ pub(crate) struct UserContext {
     pub date_format: Option<String>,
 }
 
+/// The non-secret connection scope used by read-only lookups. It carries no
+/// token, client secret, or service-account key.
+#[derive(Clone, Debug)]
+pub(crate) struct LoadedConnection {
+    pub host: String,
+    pub tenant: String,
+    pub user_id: Option<String>,
+    pub company: Option<String>,
+    pub division: Option<String>,
+    pub language: Option<String>,
+}
+
+pub(crate) fn loaded_connection(state: &ConnectionState) -> Result<LoadedConnection, String> {
+    let inner = state
+        .inner
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let config = inner
+        .config
+        .as_ref()
+        .ok_or_else(|| "Load an .ionapi file in Settings first.".to_string())?;
+    let user = inner.user.as_ref();
+    Ok(LoadedConnection {
+        host: config.host.clone(),
+        tenant: config.tenant.clone(),
+        user_id: user.and_then(|user| user.user_id.clone()),
+        company: user.and_then(|user| user.company.clone()),
+        division: user.and_then(|user| user.division.clone()),
+        language: user.and_then(|user| user.language.clone()),
+    })
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct IonConnectionSummary {
     pub source_file: String,
@@ -754,6 +786,24 @@ pub(crate) fn mi_url(
     path_params: &[(&str, &str)],
     query: &[(&str, &str)],
 ) -> Result<Url, String> {
+    mi_url_at(
+        &config.host,
+        &config.tenant,
+        program,
+        transaction,
+        path_params,
+        query,
+    )
+}
+
+pub(crate) fn mi_url_at(
+    host: &str,
+    tenant: &str,
+    program: &str,
+    transaction: &str,
+    path_params: &[(&str, &str)],
+    query: &[(&str, &str)],
+) -> Result<Url, String> {
     let valid_name = |name: &str| {
         !name.is_empty()
             && name
@@ -765,8 +815,8 @@ pub(crate) fn mi_url(
     }
     let mut path = format!(
         "{}/{}/M3/m3api-rest/v2/execute/{program}/{transaction}",
-        config.host.trim_end_matches('/'),
-        path_encoding(&config.tenant)
+        host.trim_end_matches('/'),
+        path_encoding(tenant)
     );
     path.push_str(";metadata=false;excludempty=false");
     for (name, value) in path_params {

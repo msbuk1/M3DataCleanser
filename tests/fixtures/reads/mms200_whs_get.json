@@ -1,0 +1,20 @@
+{
+  "nrOfFailedTransactions": 0,
+  "wasTerminated": false,
+  "results": [
+    {
+      "records": [
+        {
+          "FACI": "AAA",
+          "WHLO": "A01",
+          "ITNO": "A001",
+          "STAT": "20",
+          "ORTY": "P01",
+          "STQT": "0",
+          "ALQT": "0",
+          "RESP": "MIG"
+        }
+      ]
+    }
+  ]
+}

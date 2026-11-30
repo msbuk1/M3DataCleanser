@@ -1,0 +1,20 @@
+{
+  "nrOfFailedTransactions": 0,
+  "wasTerminated": false,
+  "results": [
+    {
+      "records": [
+        {
+          "FACI": "AAA",
+          "PRNO": "A001",
+          "STRT": "1",
+          "STAT": "20",
+          "RESP": "MIG",
+          "PRTX": "Nordic test structure",
+          "UNMS": "PCS",
+          "EOQT": "1"
+        }
+      ]
+    }
+  ]
+}

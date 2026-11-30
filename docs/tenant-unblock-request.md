@@ -43,6 +43,11 @@ styles:
 The remaining tenant request is read authorization and the exact read-transaction
 confirmations. The backend-service app is optional.
 
+Slice 7 is now locally implemented: the target catalogue declares the reads
+listed below, the Reference surface runs only declared `Get`/`Lst` transactions,
+and results are paged and session-only. Live queries still need the tenant
+authorization described here.
+
 ---
 
 ## Optional request for a backend-service credential
@@ -241,15 +246,20 @@ stable. Requested access:
 |---|---|---|---|
 | Connection / context check | `MNS150MI` | `GetUserData` | Read |
 | MI input metadata | `MRS001MI` | `LstAdtFieldInf` (`TRTP=I`) | Read |
-| Customer existence check | `CRS610MI` | `GetBasicData` (confirm) | Read |
+| Customer existence check | `CRS610MI` | `GetBasicData` | Read |
+| Customer list from number | `CRS610MI` | `LstByNumber` | Read |
 | Supplier existence check | `CRS620MI` | `GetBasicData` (confirm) | Read |
-| Item basic check | `MMS200MI` | `GetItmBasic` (confirm) | Read |
-| Item facility check | `MMS200MI` | facility read transaction (confirm) | Read |
-| Item warehouse check | `MMS200MI` | warehouse read transaction (confirm) | Read |
-| Product structure check | `PDS001MI` | read transaction (confirm) | Read |
+| Item basic check | `MMS200MI` | `GetItmBasic` | Read |
+| Item list from number | `MMS200MI` | `LstItmBasic` | Read |
+| Item facility check | `MMS200MI` | `GetItmFac` | Read |
+| Item warehouse check | `MMS200MI` | `GetItmWhsBasic` | Read |
+| Product structure check | `PDS001MI` | `Get` (confirm) | Read |
 
-The app never calls `Add*`, `Upd*`, `Dlt*`, or any other write transaction.
-EVS100 performs the business-data write, outside the app.
+The workbench now declares exactly these reads in the target templates. It never
+calls `Add*`, `Upd*`, `Dlg*`, `Dlt*`, or any other write transaction. The two
+marked "confirm" are provisional until MRS002 shows the name on this tenant; the
+other names are standard M3 MI read transactions, which does not by itself grant
+tenant authorization.
 
 ### 4. Confirmations
 
@@ -298,6 +308,7 @@ EVS100 performs the business-data write, outside the app.
 - **Slice 6:** real `MRS001MI/LstAdtFieldInf` capture, live-vs-template contract
   resolution, and offline cache verification against the tenant.
 - **Slice 7:** target-scoped `Lst`/`Get` lookup with tenant-approved read
-  transactions and paged, session-only results.
+  transactions and paged, session-only results. The Reference surface is
+  implemented; live queries are waiting for the grants above.
 - **Slice 8/9:** the approval gate and upload path still land after these; the
   read access does not grant write access.

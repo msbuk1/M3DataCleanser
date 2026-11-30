@@ -4,6 +4,7 @@
   import { onMount } from "svelte";
 
   import ApprovalPanel from "$lib/ApprovalPanel.svelte";
+  import M3Records from "$lib/M3Records.svelte";
   import MappingPanel from "$lib/MappingPanel.svelte";
   import MigrationSet from "$lib/MigrationSet.svelte";
   import PlanPanel from "$lib/PlanPanel.svelte";
@@ -69,6 +70,7 @@
   let selectedMappingRunId = $state("");
   let selectedApprovalRunId = $state("");
   let uiZoom = $state("1.25");
+  let referenceTab = $state<"contracts" | "records">("contracts");
   let referenceTargetId = $state("");
   let referenceField = $state("");
   let referenceView = $state<TargetContractView | null>(null);
@@ -603,6 +605,7 @@
             clearWorkspace();
             referenceTargetId = targetId;
             referenceField = field;
+            referenceTab = "contracts";
             page = "reference";
           }}
         />
@@ -773,10 +776,35 @@
     {:else if page === "reference"}
       <section class="surface-head">
         <p class="eyebrow">REFERENCE</p>
-        <h1>MI target contracts</h1>
-        <p>Read-only MI input metadata. A bound project uses its cached live snapshot; otherwise the curated offline template is shown. Neither approves or uploads.</p>
+        {#if referenceTab === "contracts"}
+          <h1>MI target contracts</h1>
+          <p>Read-only MI input metadata. A bound project uses its cached live snapshot; otherwise the curated offline template is shown. Neither approves or uploads.</p>
+        {:else}
+          <h1>M3 records</h1>
+          <p>Read-only, target-scoped record lookup. Only the declared <code>Get</code> and <code>Lst</code> transactions can run; results stay in this session and nothing is written to M3.</p>
+        {/if}
       </section>
 
+      <div class="reference-tabs" role="tablist" aria-label="Reference view">
+        <button
+          role="tab"
+          aria-selected={referenceTab === "contracts"}
+          class:active={referenceTab === "contracts"}
+          onclick={() => (referenceTab = "contracts")}
+        >
+          MI contracts
+        </button>
+        <button
+          role="tab"
+          aria-selected={referenceTab === "records"}
+          class:active={referenceTab === "records"}
+          onclick={() => (referenceTab = "records")}
+        >
+          M3 records
+        </button>
+      </div>
+
+      {#if referenceTab === "contracts"}
       <div class="reference-toolbar">
         <select bind:value={referenceTargetId} aria-label="Reference target">
           {#each targets as target}
@@ -876,9 +904,17 @@
             </div>
             <h2>{card.title}</h2>
             <p>{card.body}</p>
+            {#if card.code === "REC"}
+              <button class="card-link" onclick={() => (referenceTab = "records")}>
+                Open M3 records →
+              </button>
+            {/if}
           </article>
         {/each}
       </div>
+      {:else}
+        <M3Records {targets} {project} onsettings={() => (page = "settings")} />
+      {/if}
     {:else}
       <section class="surface-head">
         <p class="eyebrow">SETTINGS</p>
@@ -1633,6 +1669,30 @@
     font-size: 12px;
     line-height: 1.6;
   }
+  .reference-tabs {
+    display: flex;
+    gap: 4px;
+    margin-top: 14px;
+    padding-bottom: 1px;
+    border-bottom: 1px solid #dce4ef;
+  }
+  .reference-tabs button {
+    padding: 8px 14px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    color: #64748b;
+    background: transparent;
+    font-size: 10px;
+    font-weight: 700;
+  }
+  .reference-tabs button:hover {
+    color: #172033;
+    background: #f8fafc;
+  }
+  .reference-tabs button.active {
+    border-bottom-color: #2563eb;
+    color: #1d4ed8;
+  }
   .reference-toolbar {
     display: flex;
     flex-wrap: wrap;
@@ -1802,6 +1862,15 @@
     color: #64748b;
     font-size: 10px;
     line-height: 1.55;
+  }
+  .card-link {
+    margin-top: 8px;
+    padding: 0;
+    border: 0;
+    color: #1d4ed8;
+    background: transparent;
+    font-size: 9px;
+    font-weight: 750;
   }
   .dev-link {
     margin-top: 10px;
