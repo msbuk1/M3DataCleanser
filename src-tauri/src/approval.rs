@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use polars::prelude::*;
-use serde::{de::DeserializeOwned, Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, State};
 use uuid::Uuid;
@@ -19,9 +19,7 @@ use crate::connection::ConnectionState;
 use crate::contract::{self, TargetContract};
 use crate::mapping::{self, Mapping};
 use crate::plan::{self, CleansingPlan};
-use crate::project::{
-    Project, ProjectSnapshot, ProjectState, TargetRun, TenantBinding,
-};
+use crate::project::{Project, ProjectSnapshot, ProjectState, TargetRun, TenantBinding};
 use crate::source;
 use crate::validation::{self, ValidationSummary};
 
@@ -126,10 +124,7 @@ fn build_csv(clean_path: &Path, contract: &TargetContract) -> Result<CsvBuild, S
     if names.first().map(String::as_str) != Some("src_row") {
         return Err("The validated table does not start with src_row.".into());
     }
-    let columns: Vec<String> = names
-        .into_iter()
-        .filter(|name| name != "src_row")
-        .collect();
+    let columns: Vec<String> = names.into_iter().filter(|name| name != "src_row").collect();
     if columns.is_empty() {
         return Err("The validated table has no target fields to export.".into());
     }
@@ -204,8 +199,8 @@ fn read_json_optional<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, Str
     if !path.is_file() {
         return Ok(None);
     }
-    let bytes = fs::read(path)
-        .map_err(|error| format!("Could not read the evidence record: {error}"))?;
+    let bytes =
+        fs::read(path).map_err(|error| format!("Could not read the evidence record: {error}"))?;
     let value = serde_json::from_slice(&bytes)
         .map_err(|error| format!("The evidence record is invalid: {error}"))?;
     Ok(Some(value))
@@ -376,10 +371,7 @@ fn approval_matches(input: &GateInput, record: &ApprovalRecord) -> bool {
         && record.company == input.company.clone().unwrap_or_default()
         && record.division == input.run.division
         && record.validation_report_sha256
-            == input
-                .validation_report_sha256
-                .clone()
-                .unwrap_or_default()
+            == input.validation_report_sha256.clone().unwrap_or_default()
         && record.validation_validated_at == summary.validated_at
         && record.validation_errors == summary.errors
         && record.validation_warnings == summary.warnings
@@ -404,16 +396,14 @@ fn evaluate_gate(input: &GateInput) -> Gate {
     if input.run.source.is_none() {
         generation_blockers.push("Link a source file before generating.".into());
     } else if input.source_state.as_deref() != Some("ok") {
-        generation_blockers.push(
-            "The source file changed or is missing. Relink and validate again.".into(),
-        );
+        generation_blockers
+            .push("The source file changed or is missing. Relink and validate again.".into());
     }
 
     let mut base_approval_blockers = Vec::new();
     if let Some(summary) = summary {
         if summary.metadata_source != "mi" {
-            base_approval_blockers
-                .push("Live MI metadata snapshot required for approval.".into());
+            base_approval_blockers.push("Live MI metadata snapshot required for approval.".into());
         }
         if summary.metadata_snapshot_id.is_none() {
             base_approval_blockers
@@ -512,11 +502,7 @@ fn evaluate_gate(input: &GateInput) -> Gate {
     }
 }
 
-fn load_gate_input(
-    app: &AppHandle,
-    project: &Project,
-    run_id: &str,
-) -> Result<GateInput, String> {
+fn load_gate_input(app: &AppHandle, project: &Project, run_id: &str) -> Result<GateInput, String> {
     let run = project.target_run(run_id)?.clone();
     let contract = contract::contract_for(app, project, &run)?;
     let plan = plan::read_plan(project, run_id)?;
@@ -534,8 +520,7 @@ fn load_gate_input(
         .as_ref()
         .map(|source| source::check_source_status(&run.id, source).state);
     let evidence = evidence_dir(project, run_id);
-    let generation: Option<GenerationRecord> =
-        read_json_optional(&evidence.join(GENERATION_FILE))?;
+    let generation: Option<GenerationRecord> = read_json_optional(&evidence.join(GENERATION_FILE))?;
     let approval: Option<ApprovalRecord> = read_json_optional(&evidence.join(APPROVAL_FILE))?;
     let (file_sha256, file_size) = if let Some(generation) = &generation {
         if is_safe_file_name(&generation.file_name) {
@@ -578,10 +563,12 @@ pub(crate) fn status_for(
     let input = load_gate_input(app, project, run_id)?;
     let gate = evaluate_gate(&input);
     let evidence = evidence_dir(project, run_id);
-    let file_path = input
-        .generation
-        .as_ref()
-        .map(|generation| evidence.join(&generation.file_name).to_string_lossy().into_owned());
+    let file_path = input.generation.as_ref().map(|generation| {
+        evidence
+            .join(&generation.file_name)
+            .to_string_lossy()
+            .into_owned()
+    });
     Ok(ApprovalStatus {
         target_run_id: input.run.id.clone(),
         target_id: input.run.target_id.clone(),
@@ -776,7 +763,11 @@ pub async fn generation_generate(
             .unwrap_or_else(|error| error.into_inner());
         let project = guard.as_mut().ok_or("No project is open.")?;
         if approval_existed {
-            let next_status = if summary.blocking { "blocked" } else { "validated" };
+            let next_status = if summary.blocking {
+                "blocked"
+            } else {
+                "validated"
+            };
             project.set_run_status(&target_run_id, next_status)?;
             project.save()?;
         }
@@ -854,10 +845,7 @@ pub fn approval_approve(
         metadata_source: summary.metadata_source.clone(),
         metadata_snapshot_id: snapshot_id,
         metadata_fetched_at: summary.metadata_fetched_at,
-        validation_report_sha256: input
-            .validation_report_sha256
-            .clone()
-            .unwrap_or_default(),
+        validation_report_sha256: input.validation_report_sha256.clone().unwrap_or_default(),
         validation_validated_at: summary.validated_at,
         validation_errors: summary.errors,
         validation_warnings: summary.warnings,
@@ -868,7 +856,10 @@ pub fn approval_approve(
         execution_identity: authenticated_as.clone(),
         trigger_mode: "manual-evs100".into(),
     };
-    write_json_atomic(&evidence_dir(project, &target_run_id).join(APPROVAL_FILE), &record)?;
+    write_json_atomic(
+        &evidence_dir(project, &target_run_id).join(APPROVAL_FILE),
+        &record,
+    )?;
     project.set_run_status(&target_run_id, "approved")?;
     project.save()?;
     let snapshot = project.snapshot();
@@ -958,9 +949,8 @@ fn write_evidence_bundle(bundle: EvidenceBundle<'_>) -> Result<Vec<String>, Stri
             let source = validation_dir.join(name);
             if source.is_file() {
                 let destination = bundle.output.join(name);
-                fs::copy(&source, &destination).map_err(|error| {
-                    format!("Could not copy the validation evidence: {error}")
-                })?;
+                fs::copy(&source, &destination)
+                    .map_err(|error| format!("Could not copy the validation evidence: {error}"))?;
                 files.push(destination.to_string_lossy().into_owned());
             }
         }

@@ -1,0 +1,366 @@
+{
+  "label": "CRS610 · Customer Address",
+  "entity": "CustomerAddress",
+  "mi_program": "CRS610MI",
+  "transaction": "AddAddress",
+  "keys": [
+    "CUNO",
+    "ADRT",
+    "ADID"
+  ],
+  "order": 7,
+  "source_doc": "CRS610MI/AddAddress ? live MI input metadata",
+  "code_tables": [
+    "CSCD"
+  ],
+  "field_count": 48,
+  "cross_checks": [
+    {
+      "parent": "CRS610.json",
+      "parent_keys": [
+        "CUNO"
+      ],
+      "child_keys": [
+        "CUNO"
+      ]
+    }
+  ],
+  "fields": [
+    {
+      "name": "CONO",
+      "desc": "Company",
+      "len": 3,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "DIVI",
+      "desc": "Division",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CUNO",
+      "desc": "Customer number",
+      "len": 10,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "CUNM",
+      "desc": "Customer name",
+      "len": 36,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "ADRT",
+      "desc": "Address type",
+      "len": 2,
+      "type": "number",
+      "required": true
+    },
+    {
+      "name": "ADID",
+      "desc": "Address number",
+      "len": 6,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "CUA1",
+      "desc": "Customer address 1",
+      "len": 36,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "CUA2",
+      "desc": "Customer address 2",
+      "len": 36,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CUA3",
+      "desc": "Customer address 3",
+      "len": 36,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CUA4",
+      "desc": "Customer address 4",
+      "len": 36,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "PONO",
+      "desc": "postal code",
+      "len": 10,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "ADVI",
+      "desc": "Via address",
+      "len": 6,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "EALO",
+      "desc": "EAN location code",
+      "len": 13,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "ECAR",
+      "desc": "Area/state",
+      "len": 2,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "RONO",
+      "desc": "Run",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "DEPE",
+      "desc": "Departure",
+      "len": 6,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "MODL",
+      "desc": "Delivery method",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "TEDL",
+      "desc": "Term of delivery",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "TEL2",
+      "desc": "Terms text",
+      "len": 36,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "PHNO",
+      "desc": "Telephone number 1",
+      "len": 16,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "TFNO",
+      "desc": "Facsimile number",
+      "len": 16,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "YREF",
+      "desc": "Your reference",
+      "len": 30,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "LSID",
+      "desc": "User",
+      "len": 8,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "LSAD",
+      "desc": "Address",
+      "len": 8,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "MEAL",
+      "desc": "Valid media",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CSCD",
+      "desc": "Country",
+      "len": 3,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "VRNO",
+      "desc": "VAT registration number",
+      "len": 16,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "EDES",
+      "desc": "Place-replaced by EDE2",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "ROUT",
+      "desc": "Route",
+      "len": 6,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "RODN",
+      "desc": "Route departure",
+      "len": 3,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "ULZO",
+      "desc": "Unloading zone",
+      "len": 5,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CESA",
+      "desc": "Marketing ID in Movex SMS",
+      "len": 32,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "GEOC",
+      "desc": "Geographic code",
+      "len": 9,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "TAXC",
+      "desc": "Tax code",
+      "len": 3,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "HAFE",
+      "desc": "Harbour or airport",
+      "len": 6,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "EDE2",
+      "desc": "Place",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "TOWN",
+      "desc": "City",
+      "len": 20,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "GEOX",
+      "desc": "Geographic cod X",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "GEOY",
+      "desc": "Geographic code Y",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "GEOZ",
+      "desc": "Geographic cod  Z",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "FVDT",
+      "desc": "Valid from",
+      "len": 10,
+      "type": "date",
+      "required": false
+    },
+    {
+      "name": "LVDT",
+      "desc": "Valid to",
+      "len": 10,
+      "type": "date",
+      "required": false
+    },
+    {
+      "name": "FRCO",
+      "desc": "County ID",
+      "len": 7,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "RASN",
+      "desc": "Rail station",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "SPLE",
+      "desc": "Standard point location code",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "PRIO",
+      "desc": "Priority",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "ADCG",
+      "desc": "Address category",
+      "len": 15,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "SPLM",
+      "desc": "Supply model",
+      "len": 8,
+      "type": "string",
+      "required": false
+    }
+  ]
+}

@@ -353,6 +353,16 @@
         <span>Page {result.page}</span>
         <span>{result.row_count} row{result.row_count === 1 ? "" : "s"}</span>
       </div>
+      <div class="result-pager">
+        {#if result.has_more}
+          <button class="text-button" onclick={nextPage} disabled={loading}>Next page →</button>
+        {:else}
+          <span class="end-note">End of results</span>
+        {/if}
+        {#if result.page > 1}
+          <button class="text-button" onclick={firstPage} disabled={loading}>Start over</button>
+        {/if}
+      </div>
     </div>
 
     {#if result.row_count === 0}
@@ -388,16 +398,6 @@
 
     <div class="result-foot">
       <span>Session-only result. No row data is written to the project or logs.</span>
-      <div class="result-actions">
-        {#if result.has_more}
-          <button class="text-button" onclick={nextPage} disabled={loading}>Next page →</button>
-        {:else if result.page > 1}
-          <span class="end-note">End of results</span>
-        {/if}
-        {#if result.page > 1}
-          <button class="text-button" onclick={firstPage} disabled={loading}>Start over</button>
-        {/if}
-      </div>
     </div>
   {:else if definition}
     <div class="empty">
@@ -438,7 +438,7 @@
     max-width: 720px;
     margin: 0;
     color: #64748b;
-    font-size: 10px;
+    font-size: 12px;
     line-height: 1.6;
   }
   .records-head code {
@@ -446,12 +446,12 @@
     border-radius: 4px;
     color: #1e40af;
     background: #eff6ff;
-    font-size: 9px;
+    font-size: 12px;
   }
   .eyebrow {
     margin: 0;
     color: #2563eb;
-    font-size: 8px;
+    font-size: 12px;
     font-weight: 850;
     letter-spacing: 0.12em;
   }
@@ -465,7 +465,7 @@
     border: 1px solid #dce4ef;
     border-radius: 9px;
     background: #fff;
-    font-size: 9px;
+    font-size: 12px;
   }
   .records-scope span {
     color: #64748b;
@@ -485,11 +485,11 @@
     border-radius: 8px;
     color: #92400e;
     background: #fffbeb;
-    font-size: 9px;
+    font-size: 12px;
     line-height: 1.5;
   }
   .banner strong {
-    font-size: 10px;
+    font-size: 12px;
   }
   .banner.error {
     border-color: #fecaca;
@@ -519,7 +519,7 @@
   }
   .records-form label span {
     color: #475569;
-    font-size: 8px;
+    font-size: 12px;
     font-weight: 750;
     letter-spacing: 0.03em;
     text-transform: uppercase;
@@ -537,7 +537,7 @@
     color: #172033;
     background: #fff;
     font: inherit;
-    font-size: 10px;
+    font-size: 12px;
   }
   .records-form select {
     min-width: 150px;
@@ -551,7 +551,7 @@
     border-radius: 7px;
     color: #fff;
     background: #2563eb;
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 750;
   }
   .primary:disabled {
@@ -563,7 +563,7 @@
     border: 0;
     color: #1d4ed8;
     background: transparent;
-    font-size: 9px;
+    font-size: 12px;
     font-weight: 750;
   }
   .text-button:disabled {
@@ -574,7 +574,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 6px 10px;
-    font-size: 9px;
+    font-size: 12px;
   }
   .read-transaction {
     color: #475569;
@@ -586,7 +586,7 @@
     border-radius: 999px;
     color: #065f46;
     background: #ecfdf5;
-    font-size: 7px;
+    font-size: 12px;
     font-weight: 800;
     letter-spacing: 0.05em;
     text-transform: uppercase;
@@ -598,12 +598,12 @@
   }
   .read-note {
     color: #64748b;
-    font-size: 8px;
+    font-size: 12px;
   }
   .catalogue-note {
     margin: 0;
     color: #94a3b8;
-    font-size: 8px;
+    font-size: 12px;
   }
   .result-head {
     display: flex;
@@ -618,18 +618,24 @@
   }
   .result-head strong {
     display: block;
-    font-size: 12px;
+    font-size: 13px;
   }
   .result-head > div > span {
     color: #64748b;
-    font-size: 9px;
+    font-size: 12px;
   }
   .result-meta {
     display: flex;
     flex-wrap: wrap;
     gap: 4px 12px;
     color: #64748b;
-    font-size: 8px;
+    font-size: 12px;
+  }
+  .result-pager {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px 12px;
   }
   .records-table-wrap {
     max-height: 360px;
@@ -642,7 +648,7 @@
   .records-table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 9px;
+    font-size: 12px;
   }
   .records-table th {
     position: sticky;
@@ -652,7 +658,7 @@
     border-bottom: 1px solid #e2e8f0;
     color: #64748b;
     background: #f8fafc;
-    font-size: 8px;
+    font-size: 12px;
     font-weight: 800;
     text-align: left;
     white-space: nowrap;
@@ -660,7 +666,7 @@
   .records-table th small {
     display: block;
     color: #94a3b8;
-    font-size: 7px;
+    font-size: 12px;
     font-weight: 600;
   }
   .records-table td {
@@ -679,16 +685,11 @@
     justify-content: space-between;
     gap: 8px;
     color: #64748b;
-    font-size: 8px;
-  }
-  .result-actions {
-    display: flex;
-    align-items: center;
-    gap: 12px;
+    font-size: 12px;
   }
   .end-note {
     color: #94a3b8;
-    font-size: 8px;
+    font-size: 12px;
   }
   .empty {
     padding: 24px;
@@ -696,7 +697,7 @@
     border-radius: 10px;
     color: #64748b;
     background: #fff;
-    font-size: 10px;
+    font-size: 12px;
     line-height: 1.5;
   }
   .empty strong {

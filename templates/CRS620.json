@@ -38,8 +38,8 @@
         "ECAR"
       ],
       "page_size": 1,
-      "status": "provisional",
-      "note": "Confirm CRS620MI/GetBasicData in MRS002 for this tenant before relying on the live lookup."
+      "status": "standard",
+      "note": "Standard M3 read. Tenant read authorization is checked at run time."
     }
   ],
   "fields": [

@@ -336,7 +336,7 @@
         </button>
       </nav>
 
-      <div class="panel-body">
+      <div class="panel-body" class:preview={tab === "preview"}>
         {#if tab === "findings"}
           {#if findings.length === 0}
             <div class="empty compact">
@@ -474,14 +474,18 @@
     box-shadow: 0 24px 70px rgba(15, 23, 42, 0.28);
   }
   .page-shell {
-    display: block;
+    display: flex;
+    flex-direction: column;
     height: 100%;
+    min-height: 0;
     padding: 0;
   }
   .panel.page {
+    flex: 1;
+    min-height: 0;
     width: 100%;
     max-width: none;
-    height: 100%;
+    height: auto;
     max-height: none;
     border: 0;
     border-radius: 0;
@@ -493,29 +497,29 @@
     align-items: flex-start;
     justify-content: space-between;
     gap: 18px;
-    padding: 18px 20px 14px;
+    padding: 14px 20px 10px;
     border-bottom: 1px solid #e2e8f0;
   }
   .panel-head > div:first-child {
     min-width: 0;
   }
   .eyebrow {
-    margin: 0 0 5px;
+    margin: 0 0 3px;
     color: #2563eb;
-    font-size: 9px;
+    font-size: 12px;
     font-weight: 850;
     letter-spacing: 0.13em;
     text-transform: uppercase;
   }
   h2 {
-    margin: 0 0 4px;
+    margin: 0 0 2px;
     font-size: 21px;
     letter-spacing: -0.025em;
   }
   .sub {
     margin: 0;
     color: #64748b;
-    font-size: 10px;
+    font-size: 12px;
   }
   .dot {
     margin: 0 5px;
@@ -536,7 +540,7 @@
     justify-content: center;
     border-radius: 8px;
     padding: 7px 11px;
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 650;
     line-height: 1;
     white-space: nowrap;
@@ -596,7 +600,7 @@
     padding: 0 10px;
     color: #1d4ed8;
     background: #eff6ff;
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 750;
   }
   .close:hover {
@@ -608,7 +612,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 8px 20px;
-    padding: 10px 20px;
+    padding: 8px 20px;
     border-bottom: 1px solid #eef2f7;
     background: #fbfdff;
   }
@@ -620,7 +624,7 @@
   }
   .source-strip span {
     color: #94a3b8;
-    font-size: 7.5px;
+    font-size: 12px;
     font-weight: 800;
     letter-spacing: 0.08em;
     text-transform: uppercase;
@@ -628,12 +632,12 @@
   .source-strip strong,
   .source-strip code {
     color: #334155;
-    font-size: 9.5px;
+    font-size: 12px;
     font-weight: 600;
   }
   .source-strip code {
     font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-    font-size: 8.5px;
+    font-size: 12px;
   }
   .strip-path {
     flex: 1 1 300px;
@@ -651,7 +655,7 @@
     margin: 10px 20px 0;
     padding: 9px 11px;
     border-radius: 8px;
-    font-size: 10px;
+    font-size: 12px;
     line-height: 1.45;
   }
   .banner.warn {
@@ -672,7 +676,7 @@
     border: 0;
     color: #1d4ed8;
     background: transparent;
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 700;
     text-decoration: underline;
   }
@@ -698,13 +702,13 @@
   .empty p {
     max-width: 540px;
     margin: 0 auto 14px;
-    font-size: 10px;
+    font-size: 12px;
     line-height: 1.6;
   }
   .empty code {
     color: #3730a3;
     font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-    font-size: 9px;
+    font-size: 12px;
   }
   .loading {
     display: flex;
@@ -713,7 +717,7 @@
     gap: 8px;
     padding: 60px 20px;
     color: #64748b;
-    font-size: 11px;
+    font-size: 12px;
   }
   .loading.small {
     padding: 20px;
@@ -735,11 +739,11 @@
     display: grid;
     grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 8px;
-    padding: 14px 20px;
+    padding: 12px 20px;
   }
   .summary > div {
     min-width: 0;
-    padding: 9px 10px;
+    padding: 8px 10px;
     border: 1px solid #e2e8f0;
     border-radius: 9px;
     background: #fff;
@@ -756,7 +760,7 @@
   .summary span {
     margin-top: 1px;
     color: #64748b;
-    font-size: 8px;
+    font-size: 12px;
     font-weight: 650;
     letter-spacing: 0.04em;
     text-transform: uppercase;
@@ -764,7 +768,7 @@
   .summary small {
     margin-top: 2px;
     color: #94a3b8;
-    font-size: 8px;
+    font-size: 12px;
   }
   .tabs {
     display: flex;
@@ -778,7 +782,7 @@
     border-bottom: 2px solid transparent;
     color: #64748b;
     background: transparent;
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 700;
   }
   .tabs button:hover {
@@ -794,13 +798,18 @@
     border-radius: 999px;
     color: #64748b;
     background: #f1f5f9;
-    font-size: 8px;
+    font-size: 12px;
   }
   .panel-body {
     flex: 1;
     min-height: 0;
     overflow: auto;
     padding: 14px 20px 22px;
+  }
+  .panel-body.preview {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
   }
   .finding-list {
     display: flex;
@@ -832,7 +841,7 @@
     border-radius: 999px;
     color: #92400e;
     background: #fef3c7;
-    font-size: 7.5px;
+    font-size: 12px;
     font-weight: 800;
     letter-spacing: 0.04em;
     text-transform: uppercase;
@@ -847,17 +856,17 @@
   }
   .finding-copy strong {
     font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-    font-size: 9.5px;
+    font-size: 12px;
   }
   .finding-copy p {
     margin: 2px 0 0;
     color: #64748b;
-    font-size: 9.5px;
+    font-size: 12px;
     line-height: 1.5;
   }
   .finding-count {
     color: #94a3b8;
-    font-size: 9px;
+    font-size: 12px;
   }
   .table-wrap {
     overflow: auto;
@@ -866,12 +875,14 @@
     background: #fff;
   }
   .table-wrap.preview {
-    max-height: 100%;
+    flex: 1;
+    min-height: 0;
+    max-height: none;
   }
   table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 9px;
+    font-size: 12px;
   }
   th {
     position: sticky;
@@ -881,7 +892,7 @@
     border-bottom: 1px solid #e2e8f0;
     color: #475569;
     background: #f8fafc;
-    font-size: 7.5px;
+    font-size: 12px;
     font-weight: 800;
     letter-spacing: 0.05em;
     text-align: left;
@@ -905,7 +916,7 @@
   td.num small {
     display: block;
     color: #94a3b8;
-    font-size: 7px;
+    font-size: 12px;
   }
   td.flag {
     color: #b45309;
@@ -919,7 +930,7 @@
   .pattern {
     color: #3730a3;
     font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-    font-size: 8.5px;
+    font-size: 12px;
   }
   .samples {
     max-width: 240px;
@@ -928,23 +939,33 @@
     text-overflow: ellipsis;
   }
   .preview-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    flex: 0 0 auto;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 8px 12px;
     margin-bottom: 8px;
+    padding: 4px 0;
     color: #64748b;
-    font-size: 9.5px;
+    background: #fff;
+    font-size: 12px;
+  }
+  .panel-body.preview .preview-head {
+    position: static;
   }
   .pager {
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 9px;
+    font-size: 12px;
   }
   .pager button {
     padding: 5px 9px;
-    font-size: 9px;
+    font-size: 12px;
   }
   .table-wrap.preview td {
     white-space: pre;
@@ -960,9 +981,10 @@
     background: #eef5ff;
   }
   .footnote {
+    flex: 0 0 auto;
     margin: 8px 0 0;
     color: #94a3b8;
-    font-size: 8.5px;
+    font-size: 12px;
   }
   .footnote code {
     font-family: ui-monospace, SFMono-Regular, Consolas, monospace;

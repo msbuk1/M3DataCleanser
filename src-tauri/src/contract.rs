@@ -104,7 +104,6 @@ impl TargetContract {
     pub fn has_field(&self, name: &str) -> bool {
         self.field(name).is_some()
     }
-
 }
 
 fn scalar_text(value: &Value) -> String {
@@ -146,10 +145,7 @@ fn parse_contract(id: &str, data: &Value, tables: &Value) -> Result<TargetContra
                     .get("required")
                     .and_then(Value::as_bool)
                     .unwrap_or(false),
-                rule: field
-                    .get("rule")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned),
+                rule: field.get("rule").and_then(Value::as_str).map(str::to_owned),
                 decimals: field.get("decimals").and_then(Value::as_u64),
                 table: field
                     .get("table")
@@ -411,10 +407,7 @@ pub fn target_contract(
     };
     let run = match target_run_id {
         Some(run_id) => Some(project.target_run(&run_id)?),
-        None => project
-            .runs()
-            .iter()
-            .find(|run| run.target_id == target_id),
+        None => project.runs().iter().find(|run| run.target_id == target_id),
     };
     contract_for_target(&app, project, &target_id, run)
 }
@@ -436,19 +429,36 @@ mod tests {
         assert!(contract.autonumber);
         assert!(contract.has_field("CUNM"));
         assert!(contract.has_field("YREF"));
-        assert_eq!(
+        assert_eq!(contract.field("CUNM").and_then(|field| field.len), Some(36));
+        assert!(
             contract
-                .field("CUNM")
-                .and_then(|field| field.len),
-            Some(36)
+                .code_columns
+                .iter()
+                .find(|table| table.field == "CSCD")
+                .map(|table| table.allowed.contains(&"US".to_string()))
+                .unwrap_or(false)
         );
-        assert!(contract
-            .code_columns
-            .iter()
-            .find(|table| table.field == "CSCD")
-            .map(|table| table.allowed.contains(&"US".to_string()))
-            .unwrap_or(false));
         assert!(contract.defaults.is_empty());
+    }
+
+    #[test]
+    fn country_codes_cover_the_iso_3166_alpha2_list() {
+        for target in ["CRS610", "CRS610_Address", "CRS620_Address"] {
+            let contract = load_contract_from_dir(&catalogue_dir(), target).expect("contract");
+            let table = contract
+                .code_columns
+                .iter()
+                .find(|table| table.field == "CSCD")
+                .expect("CSCD code table");
+            assert_eq!(table.allowed.len(), 249, "{target}");
+            for code in ["FR", "CA", "AU", "US", "GB"] {
+                assert!(
+                    table.allowed.iter().any(|allowed| allowed.as_str() == code),
+                    "{target} is missing {code}"
+                );
+            }
+            assert!(!table.allowed.iter().any(|allowed| allowed == "USA"));
+        }
     }
 
     #[test]
@@ -458,7 +468,10 @@ mod tests {
         let customer = load_contract_from_dir(&catalogue_dir(), "CRS610").expect("customer");
         assert_eq!(basic.defaults.get("STAT").map(String::as_str), Some("20"));
         assert_eq!(basic.defaults.get("RESP").map(String::as_str), Some("MIG"));
-        assert_eq!(warehouse.defaults.get("ORTY").map(String::as_str), Some("P01"));
+        assert_eq!(
+            warehouse.defaults.get("ORTY").map(String::as_str),
+            Some("P01")
+        );
         assert!(customer.defaults.is_empty());
     }
 

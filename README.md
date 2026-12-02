@@ -6,7 +6,7 @@ This repository contains the existing Python desktop application and the Tauri 2
 
 ## Existing Python application
 
-Legacy CSV/Excel → M3 MI-ready CSV + ERRORS Excel. Targets MMS200MI, CRS610MI, CRS620MI, and PDS001MI.
+Legacy CSV/Excel → M3 MI-ready CSV + ERRORS Excel. Targets MMS200MI, CRS610MI (customer and address), CRS620MI (supplier and address), and PDS001MI.
 
 ### Run
 
@@ -22,7 +22,7 @@ Templates in `templates/` use exact MI field names/lengths. Edit `code_tables.js
 Code synonyms live in the same file under `aliases` (canonical value → known spellings). Clean-up translates a value to what it means, validation still requires the tenant value, and its message names the meaning (`USA means US`; `FRANCE means FR; FR not in code_tables`).
 
 - Customer: the Python app only mirrors `YREF` into `ALCU`; CUNO assignment is not implemented. Release 1 uses a per-project CUNO policy (explicit mapping, recorded sequence, or direct legacy number).
-- Load order: MMS200 Basic → Fac → Whs, then CRS610/620, then PDS001 (the `order` field in each template)
+- Load order: MMS200 Basic → Fac → Whs, then CRS610/620, then PDS001, then the customer and supplier address targets (the `order` field in each template)
 - Cross-target checks: `app/core/migration.py`; each template declares its `cross_checks` as `{parent, parent_keys, child_keys}`
 
 ### Python development checks
@@ -56,7 +56,7 @@ Svelte frontend
 
 It proves the cross-language seam and Windows packaging path. It is not yet the full M3 cleansing application. The vertical-slice plan is in `BUILD_PLAN.md`; Slice 1–7 results are in `docs/slice1-results.md`, `docs/slice2-results.md`, `docs/slice3-results.md`, `docs/slice4-results.md`, `docs/slice5-results.md`, `docs/slice6-results.md`, and `docs/slice7-results.md`, and packaging history is in `docs/packaging-results.md`.
 
-Use the **Text** control in the top bar to scale the whole workbench (100–175%); the choice is remembered. The window starts maximized, and Source, Plan, Map & validate, and Approve & upload open as full-page workspace tabs, not floating dialogs. See `docs/ui-workspace-results.md`.
+The window starts maximized. Source, Plan, Map & validate, and Approve & upload open as full-page workspace tabs with their own scroll areas, not floating dialogs or an app-wide zoom. Text uses a fixed readable scale with a 12 px (9 pt) floor. See `docs/ui-polish-results.md`.
 
 ### Prerequisites
 
@@ -76,7 +76,7 @@ npm run slice
 
 `npm run slice` builds the Python sidecar with PyInstaller, names it for the Rust target triple, and starts Tauri.
 
-The workbench shell is the landing page: create or open a project, add the six curated targets, and reopen recent projects. Each target card can take one CSV, XLSX, or XLSM source. The source file stays where it is; the project stores its path, SHA-256, size, and row/column counts. A canonical Parquet table is cached by hash, and the source panel shows initial findings, per-column profiles, and a paged raw preview.
+The workbench shell is the landing page: create or open a project, add the curated targets, and reopen recent projects. Each target card can take one CSV, XLSX, or XLSM source. The source file stays where it is; the project stores its path, SHA-256, size, and row/column counts. A canonical Parquet table is cached by hash, and the source panel shows initial findings, per-column profiles, and a paged raw preview.
 
 Changing or moving a source marks the target stale and blocks the cached profile until the source is relinked. Slice 1 and Slice 2 evidence is in `docs/slice1-results.md` and `docs/slice2-results.md`.
 
@@ -86,7 +86,7 @@ Each target also has an **Open plan** view:
 - all eight legacy recipes plus `truncate`, `pattern`, `fill`, and conversion-table `lookup`;
 - a step inspector with per-step changed/removed/skipped counts;
 - raw → each applied step → final column trace, paged by `src_row`;
-- cleaned-table preview, conversion-table browser, curated and project-scoped tables, and CSV import;
+- cleaned-table preview, conversion-table browser, curated and project-scoped tables, CSV import, project-table editing, and CSYTAB sync through `CRS175MI/LstGeneralCode`;
 - source coverage, unmapped values, and over-length target values flagged as **Blocks approval**.
 
 Plans are saved under `<project>/plans/<target-run-id>.json`. Applying a plan writes cleaned Parquet, issues Parquet, and a column trace into the app cache, keyed by source hash, plan version, and conversion tables. The approval gate itself arrives in Slice 8; Slice 3 already surfaces the blocking over-length condition.
@@ -94,16 +94,17 @@ Plans are saved under `<project>/plans/<target-run-id>.json`. Applying a plan wr
 Each linked target also has **Map & validate**:
 
 - target contract fields with length, required/key flags, defaults, and code tables;
-- auto-suggested mapping plus manual source-column selection;
+- auto-suggested mapping plus manual source-column or static-value selection;
 - project company and per-run division, with blocking `missing_context` issues when absent;
 - customer identity policy: explicit CUNO mapping, direct legacy number, or a persisted sequence;
 - validation issues tied to `src_row`, including required blanks, lengths, key spaces/duplicates, code tables, email, and source-column gaps;
+- code validation also accepts target values from the project conversion tables; M3-synced tables can be rebuilt from CSYTAB, individually or from Settings;
 - **Blocks approval** state when any error exists, while review export remains available;
 - `M3_READY_*.csv`, `ERRORS_*.xlsx` with ERRORS and Audit sheets, plus MAPPING/PLAN snapshots.
 
 The **Reference** surface shows the resolved MI target contract read-only. When a bound project has a cached MI snapshot it shows the live input fields, snapshot age/quality, advisory template drift, and MI-provided table lineage; otherwise it falls back to the curated template. The mapping field inspector links directly to the relevant contract field.
 
-**Reference → M3 records** is a target-scoped, read-only existence check. Choose a target and one of its declared `Get`/`Lst` reads, enter the key or filter, and page through results of up to 100 rows. The query header shows tenant/company/division, program/transaction, the authenticated identity, timestamp, page, and row count. Only declared reads can run; there is no Add/Change path, and results are session-only. The declared reads are standard M3 transactions, with `CRS620MI/GetBasicData` and `PDS001MI/Get` still to be confirmed in MRS002 for the tenant. See `docs/slice7-results.md`.
+**Reference → M3 records** is a target-scoped, read-only existence check. Choose a target and one of its declared `Get`/`Lst` reads, enter the key or filter, and page through results of up to 100 rows. The query header shows tenant/company/division, program/transaction, the authenticated identity, timestamp, page, and row count. Only declared reads can run; there is no Add/Change path, and results are session-only. Every declared read on the six curated targets is live-verified, including both lists and pagination; the remaining Slice 7 checks are denial, post-EVS100, and the log/artifact scan. See `docs/slice7-results.md`.
 
 The project page also shows the **migration set**: the target runs in declared load order, their declared dependencies, validation health, and the latest cross-check result. Contract `cross_checks` are executed against the validated outputs, with keys trimmed and uppercased before comparison, so:
 
@@ -213,7 +214,7 @@ MI transaction metadata is the contract for validating mapping lengths, required
 
 > Release 1 scopes metadata caches to tenant/company and, where metadata varies, division/language. The current prototype's tenant-only path is a development limitation; see `BUILD_PLAN.md` Slice 6.
 
-> The workbench shell uses **Project / Reference / Settings**. Release tenant connection and scoped MI snapshots are in Settings/Reference; the development browser remains under `/prototype/connection`. Read-only M3 record lookup is available in Reference → M3 records; live tenant queries still need read authorization.
+> The workbench shell uses **Project / Reference / Settings**. Release tenant connection and scoped MI snapshots are in Settings/Reference; the development browser remains under `/prototype/connection`. Read-only M3 record lookup is available in Reference → M3 records; `CRS610MI/LstByNumber` and the MMS200 Basic/Facility/Warehouse Get reads are live-verified, and the remaining reads still need authorization.
 
 ### What the slice proved
 

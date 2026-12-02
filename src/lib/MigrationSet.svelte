@@ -170,7 +170,7 @@
           {/each}
 
           {#if member.status === "ready"}
-            <p class="gate">Approval gate · Slice 8</p>
+            <p class="gate">Approval required before upload</p>
           {/if}
 
           <div class="node-actions">
@@ -300,7 +300,7 @@
   .eyebrow {
     margin: 0 0 4px;
     color: #2563eb;
-    font-size: 8px;
+    font-size: 12px;
     font-weight: 850;
     letter-spacing: 0.12em;
     text-transform: uppercase;
@@ -314,7 +314,7 @@
     max-width: 640px;
     margin: 0;
     color: #64748b;
-    font-size: 10px;
+    font-size: 12px;
     line-height: 1.55;
   }
   .actions {
@@ -326,7 +326,7 @@
   }
   .stamp {
     color: #94a3b8;
-    font-size: 8.5px;
+    font-size: 12px;
     white-space: nowrap;
   }
   .stale-chip {
@@ -334,7 +334,7 @@
     border-radius: 999px;
     color: #92400e;
     background: #fef3c7;
-    font-size: 8px;
+    font-size: 12px;
     font-weight: 750;
     white-space: nowrap;
   }
@@ -344,7 +344,7 @@
     border-radius: 8px;
     color: #fff;
     background: #2563eb;
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 700;
     line-height: 1;
   }
@@ -393,14 +393,14 @@
   .step {
     color: #94a3b8;
     font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-    font-size: 8px;
+    font-size: 12px;
   }
   .badge {
     padding: 3px 6px;
     border-radius: 999px;
     color: #64748b;
     background: #f1f5f9;
-    font-size: 7.5px;
+    font-size: 12px;
     font-weight: 750;
     white-space: nowrap;
   }
@@ -430,19 +430,19 @@
   }
   .node h3 {
     margin: 9px 0 1px;
-    font-size: 12.5px;
+    font-size: 13px;
     letter-spacing: -0.01em;
   }
   .entity {
     margin: 0;
     color: #64748b;
-    font-size: 9px;
+    font-size: 12px;
   }
   .program {
     margin: 5px 0 0;
     color: #475569;
     font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-    font-size: 8px;
+    font-size: 12px;
   }
   .facts {
     display: grid;
@@ -461,12 +461,12 @@
     display: block;
   }
   .facts strong {
-    font-size: 11px;
+    font-size: 12px;
   }
   .facts span {
     margin-top: 1px;
     color: #94a3b8;
-    font-size: 7px;
+    font-size: 12px;
     letter-spacing: 0.03em;
     text-transform: uppercase;
   }
@@ -480,7 +480,7 @@
   .validated {
     margin: 7px 0 0;
     color: #94a3b8;
-    font-size: 8px;
+    font-size: 12px;
   }
   .validated {
     margin-top: 2px;
@@ -497,7 +497,7 @@
     border-radius: 4px;
     color: #475569;
     background: #fff;
-    font-size: 7.5px;
+    font-size: 12px;
   }
   .check-chip {
     display: flex;
@@ -508,7 +508,7 @@
     border-radius: 4px;
     color: #64748b;
     background: #f1f5f9;
-    font-size: 7.5px;
+    font-size: 12px;
   }
   .check-chip span:first-child {
     font-weight: 750;
@@ -529,7 +529,7 @@
   .gate {
     margin: 7px 0 0;
     color: #94a3b8;
-    font-size: 7.5px;
+    font-size: 12px;
     font-style: italic;
   }
   .node-actions {
@@ -546,7 +546,7 @@
     border-radius: 6px;
     color: #1d4ed8;
     background: #eff6ff;
-    font-size: 8.5px;
+    font-size: 12px;
     font-weight: 650;
   }
   .open:hover:not(:disabled) {
@@ -558,7 +558,7 @@
     border: 0;
     color: #94a3b8;
     background: transparent;
-    font-size: 8px;
+    font-size: 12px;
     text-decoration: underline;
   }
   .remove:hover:not(:disabled) {
@@ -573,7 +573,7 @@
   .confirm span {
     display: block;
     color: #991b1b;
-    font-size: 7.5px;
+    font-size: 12px;
     line-height: 1.35;
   }
   .confirm div {
@@ -586,7 +586,7 @@
     flex: 1;
     padding: 4px;
     border-radius: 5px;
-    font-size: 7.5px;
+    font-size: 12px;
     font-weight: 700;
   }
   .danger {
@@ -628,7 +628,7 @@
   .checks-head p {
     margin: 2px 0 0;
     color: #94a3b8;
-    font-size: 8.5px;
+    font-size: 12px;
   }
   .report-list {
     display: grid;
@@ -667,7 +667,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 5px;
-    font-size: 9.5px;
+    font-size: 12px;
   }
   .route-arrow {
     color: #94a3b8;
@@ -676,12 +676,12 @@
     margin: 4px 0 0;
     color: #64748b;
     font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-    font-size: 8px;
+    font-size: 12px;
   }
   .message {
     margin: 4px 0 0;
     color: #475569;
-    font-size: 8.5px;
+    font-size: 12px;
     line-height: 1.4;
   }
   .report-counts {
@@ -690,7 +690,7 @@
     gap: 8px;
     margin-top: 5px;
     color: #94a3b8;
-    font-size: 8px;
+    font-size: 12px;
   }
   .issues {
     margin: 6px 0 0;
@@ -704,7 +704,7 @@
     padding: 3px 0;
     border-top: 1px solid #f1f5f9;
     color: #64748b;
-    font-size: 8px;
+    font-size: 12px;
   }
   .where {
     min-width: 44px;
@@ -723,7 +723,7 @@
   .not-checked {
     margin: 6px 0 0;
     color: #94a3b8;
-    font-size: 8px;
+    font-size: 12px;
   }
   .empty {
     margin-top: 12px;
@@ -738,11 +738,11 @@
     display: block;
     margin-bottom: 3px;
     color: #172033;
-    font-size: 11px;
+    font-size: 12px;
   }
   .empty p {
     margin: 0;
-    font-size: 9px;
+    font-size: 12px;
   }
   @media (max-width: 900px) {
     .canvas {

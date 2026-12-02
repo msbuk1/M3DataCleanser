@@ -81,6 +81,8 @@
   let sourceColumns = $derived(profile?.table.columns.map((column) => column.name) ?? []);
   let sourceStale = $derived(sourceStatus !== null && sourceStatus.state !== "ok");
   let mapped = $derived(mapping?.mappings ?? {});
+  let staticValues = $derived(mapping?.static_values ?? {});
+  let mappedAll = $derived({ ...mapped, ...staticValues });
   let requiredFields = $derived(
     contract?.fields.filter(
       (field) =>
@@ -91,19 +93,23 @@
     ) ?? [],
   );
   let missingRequired = $derived(
-    requiredFields.filter((field) => !mapped[field.name]).map((field) => field.name),
+    requiredFields.filter((field) => !mappedAll[field.name]).map((field) => field.name),
   );
-  let mappedCount = $derived(Object.keys(mapped).length);
+  let mappedCount = $derived(Object.keys(mappedAll).length);
   let filteredFields = $derived(
     (contract?.fields ?? []).filter((field) => {
-      if (requiredOnly && !field.required && !mapped[field.name]) return false;
+      if (requiredOnly && !field.required && !mappedAll[field.name]) return false;
       const needle = search.trim().toLowerCase();
       if (!needle) return true;
       return `${field.name} ${field.desc}`.toLowerCase().includes(needle);
     }),
   );
   let selected = $derived(contract?.fields.find((field) => field.name === selectedField) ?? null);
-  let selectedSource = $derived(mapping?.mappings[selectedField] ?? "");
+  let selectedSource = $derived(
+    mapping?.static_values[selectedField] !== undefined
+      ? `= ${mapping.static_values[selectedField]}`
+      : (mapping?.mappings[selectedField] ?? ""),
+  );
   let totalIssuePages = $derived(Math.max(1, Math.ceil(issueTotal / PAGE_SIZE)));
 
   onMount(() => {
@@ -153,7 +159,10 @@
       sequencePrefix = effectivePolicy?.sequence_prefix ?? "";
       selectedField =
         loadedContract.fields.find(
-          (field) => field.required && !loadedMapping.mappings[field.name],
+          (field) =>
+            field.required &&
+            !loadedMapping.mappings[field.name] &&
+            !loadedMapping.static_values[field.name],
         )?.name ??
         loadedContract.fields[0]?.name ??
         "";
@@ -185,13 +194,32 @@
 
   function patchMapping(field: string, source: string) {
     if (!mapping) return;
-    if (source) {
+    if (source === "__static__") {
+      delete mapping.mappings[field];
+      if (mapping.static_values[field] === undefined) {
+        mapping.static_values[field] = "";
+      }
+    } else if (source) {
       mapping.mappings[field] = source;
+      delete mapping.static_values[field];
     } else {
       delete mapping.mappings[field];
+      delete mapping.static_values[field];
     }
     mappingDirty = true;
     validationStale = Boolean(validation);
+  }
+
+  function patchStaticValue(field: string, value: string) {
+    if (!mapping) return;
+    mapping.static_values[field] = value;
+    mappingDirty = true;
+    validationStale = Boolean(validation);
+  }
+
+  function sourceValue(field: string): string {
+    if (mapping?.static_values[field] !== undefined) return "__static__";
+    return mapping?.mappings[field] ?? "";
   }
 
   async function suggestMapping() {
@@ -201,6 +229,10 @@
       const suggestion = await invoke<Mapping>("mapping_suggest", {
         targetRunId: run.id,
       });
+      suggestion.static_values = { ...(mapping?.static_values ?? {}) };
+      for (const field of Object.keys(suggestion.static_values)) {
+        delete suggestion.mappings[field];
+      }
       mapping = suggestion;
       mappingDirty = true;
       validationStale = Boolean(validation);
@@ -247,7 +279,10 @@
       contextDirty = false;
       validationStale = Boolean(validation);
       onproject(project);
-      if (!silent) localNotice = "Company and division saved for this target run.";
+      if (!silent) localNotice =
+        contract?.entity === "Customer"
+          ? "Company saved for this target run. Customers use a blank division."
+          : "Company and division saved for this target run.";
       return true;
     } catch (reason) {
       error = String(reason);
@@ -440,18 +475,20 @@
           }}
         />
       </label>
-      <label class="ctx">
-        <span>Division (DIVI)</span>
-        <input
-          maxlength="3"
-          value={division}
-          placeholder="001"
-          oninput={(event) => {
-            division = event.currentTarget.value.toUpperCase();
-            contextDirty = true;
-          }}
-        />
-      </label>
+      {#if contract?.entity !== "Customer"}
+        <label class="ctx">
+          <span>Division (DIVI)</span>
+          <input
+            maxlength="3"
+            value={division}
+            placeholder="001"
+            oninput={(event) => {
+              division = event.currentTarget.value.toUpperCase();
+              contextDirty = true;
+            }}
+          />
+        </label>
+      {/if}
       <button class="ctx-save" onclick={() => saveContext()} disabled={busy || !contextDirty}>Save context</button>
 
       {#if contract?.entity === "Customer"}
@@ -483,6 +520,9 @@
             {#each sourceColumns as column}<option value={column}>{column}</option>{/each}
           </select>
         </label>
+        {#if policyMode === "explicit"}
+          <p class="ctx-hint">Explicit mode needs a CUNO mapping. For the legacy number, choose Direct legacy number.</p>
+        {/if}
         {#if policyMode === "sequence"}
           <label class="ctx small">
             <span>Start</span>
@@ -532,8 +572,8 @@
       <div class="metadata-line">
         <span class="live-chip">MI input snapshot</span>
         <span>{contract.metadata_snapshot_id?.slice(0, 12)}…</span>
-        {#if contract.metadata_drift.length > 0}
-          <span>{contract.metadata_drift.length} advisory template difference(s)</span>
+        {#if contractView && contractView.drift.length > 0}
+          <span>{contractView.drift.length} advisory template difference(s)</span>
         {/if}
       </div>
     {/if}
@@ -590,7 +630,7 @@
               {#each filteredFields as field}
                 <tr
                   class:selected={field.name === selectedField}
-                  class:missing={field.required && !mapped[field.name]}
+                  class:missing={field.required && !mappedAll[field.name]}
                   onclick={() => useField(field.name)}
                 >
                   <td>
@@ -604,14 +644,24 @@
                       </span>
                     {:else}
                       <select
-                        value={mapped[field.name] ?? ""}
+                        value={sourceValue(field.name)}
                         onchange={(event) => patchMapping(field.name, event.currentTarget.value)}
                       >
                         <option value="">
                           {fieldDefault(field.name) ? `— default: ${fieldDefault(field.name)} —` : "— unmapped —"}
                         </option>
+                        <option value="__static__">Static value…</option>
                         {#each sourceColumns as column}<option value={column}>{column}</option>{/each}
                       </select>
+                      {#if mapping?.static_values[field.name] !== undefined}
+                        <input
+                          class="static-value"
+                          placeholder="Fixed value"
+                          value={mapping.static_values[field.name]}
+                          onclick={(event) => event.stopPropagation()}
+                          oninput={(event) => patchStaticValue(field.name, event.currentTarget.value)}
+                        />
+                      {/if}
                     {/if}
                   </td>
                   <td class="num">{field.len ?? "—"}</td>
@@ -764,14 +814,18 @@
     box-shadow: 0 24px 70px rgba(15, 23, 42, 0.3);
   }
   .page-shell {
-    display: block;
+    display: flex;
+    flex-direction: column;
     height: 100%;
+    min-height: 0;
     padding: 0;
   }
   .panel.page {
+    flex: 1;
+    min-height: 0;
     width: 100%;
     max-width: none;
-    height: 100%;
+    height: auto;
     max-height: none;
     border: 0;
     border-radius: 0;
@@ -792,7 +846,7 @@
   .eyebrow {
     margin: 0 0 4px;
     color: #2563eb;
-    font-size: 8.5px;
+    font-size: 12px;
     font-weight: 850;
     letter-spacing: 0.13em;
     text-transform: uppercase;
@@ -805,7 +859,7 @@
   .sub {
     margin: 0;
     color: #64748b;
-    font-size: 9.5px;
+    font-size: 12px;
   }
   .dot {
     margin: 0 5px;
@@ -826,7 +880,7 @@
     justify-content: center;
     border-radius: 7px;
     padding: 7px 10px;
-    font-size: 9.5px;
+    font-size: 12px;
     font-weight: 650;
     line-height: 1;
     white-space: nowrap;
@@ -868,7 +922,7 @@
     padding: 0 10px;
     color: #1d4ed8;
     background: #eff6ff;
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 750;
   }
   button:disabled {
@@ -891,10 +945,16 @@
   }
   .ctx span {
     color: #94a3b8;
-    font-size: 6.5px;
+    font-size: 12px;
     font-weight: 800;
     letter-spacing: 0.06em;
     text-transform: uppercase;
+  }
+  .ctx-hint {
+    flex-basis: 100%;
+    margin: 0;
+    color: #64748b;
+    font-size: 12px;
   }
   .ctx input,
   .ctx select {
@@ -902,7 +962,10 @@
     padding: 4px 6px;
     border: 1px solid #dce4ef;
     border-radius: 5px;
-    font-size: 9px;
+    font-size: 12px;
+  }
+  .ctx select {
+    width: 170px;
   }
   .ctx.small input {
     width: 58px;
@@ -913,7 +976,7 @@
     border-radius: 5px;
     color: #334155;
     background: #fff;
-    font-size: 8px;
+    font-size: 12px;
     font-weight: 650;
   }
   .ctx-sep {
@@ -930,7 +993,7 @@
     border-radius: 999px;
     color: #92400e;
     background: #fef3c7;
-    font-size: 7.5px;
+    font-size: 12px;
     font-weight: 700;
   }
   .live-chip {
@@ -946,7 +1009,7 @@
     border-bottom: 1px solid #eef2f7;
     color: #475569;
     background: #f0fdf4;
-    font-size: 8px;
+    font-size: 12px;
   }
   .banner {
     display: flex;
@@ -955,7 +1018,7 @@
     margin: 8px 18px 0;
     padding: 8px 10px;
     border-radius: 7px;
-    font-size: 9.5px;
+    font-size: 12px;
   }
   .banner.warn {
     border: 1px solid #fde68a;
@@ -994,14 +1057,14 @@
   }
   .mapping-head h3 {
     margin: 0;
-    font-size: 10px;
+    font-size: 12px;
     letter-spacing: 0.03em;
     text-transform: uppercase;
   }
   .mapping-head p {
     margin: 2px 0 0;
     color: #94a3b8;
-    font-size: 8px;
+    font-size: 12px;
   }
   .mapping-actions {
     display: flex;
@@ -1013,21 +1076,21 @@
     padding: 5px 7px;
     border: 1px solid #dce4ef;
     border-radius: 5px;
-    font-size: 8.5px;
+    font-size: 12px;
   }
   .check {
     display: inline-flex;
     align-items: center;
     gap: 3px;
     color: #475569;
-    font-size: 8px;
+    font-size: 12px;
   }
   .check input {
     width: auto;
   }
   .mapping-actions button {
     padding: 5px 8px;
-    font-size: 8px;
+    font-size: 12px;
   }
   .mapping-scroll {
     flex: 1;
@@ -1037,7 +1100,7 @@
   .field-table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 8px;
+    font-size: 12px;
   }
   .field-table th {
     position: sticky;
@@ -1047,7 +1110,7 @@
     border-bottom: 1px solid #e2e8f0;
     color: #64748b;
     background: #f8fafc;
-    font-size: 6.5px;
+    font-size: 12px;
     font-weight: 800;
     letter-spacing: 0.05em;
     text-align: left;
@@ -1074,14 +1137,14 @@
   .field-table strong {
     display: block;
     font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-    font-size: 8.5px;
+    font-size: 12px;
   }
   .field-table small {
     display: block;
     max-width: 260px;
     overflow: hidden;
     color: #94a3b8;
-    font-size: 7.2px;
+    font-size: 12px;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -1090,7 +1153,16 @@
     padding: 3px 5px;
     border: 1px solid #dce4ef;
     border-radius: 4px;
-    font-size: 8px;
+    font-size: 12px;
+  }
+  .static-value {
+    box-sizing: border-box;
+    width: 150px;
+    margin-top: 4px;
+    padding: 3px 5px;
+    border: 1px solid #dce4ef;
+    border-radius: 4px;
+    font-size: 12px;
   }
   .from-context {
     display: inline-block;
@@ -1098,7 +1170,7 @@
     color: #64748b;
     background: #f1f5f9;
     border-radius: 4px;
-    font-size: 7.5px;
+    font-size: 12px;
   }
   .num {
     text-align: right;
@@ -1108,12 +1180,12 @@
     border-radius: 999px;
     color: #92400e;
     background: #fef3c7;
-    font-size: 6.5px;
+    font-size: 12px;
     font-weight: 700;
   }
   .optional {
     color: #94a3b8;
-    font-size: 6.5px;
+    font-size: 12px;
   }
   .result {
     display: flex;
@@ -1143,11 +1215,11 @@
     display: block;
   }
   .summary strong {
-    font-size: 11px;
+    font-size: 12px;
   }
   .summary span {
     color: #94a3b8;
-    font-size: 6.5px;
+    font-size: 12px;
     text-transform: uppercase;
   }
   .tabs {
@@ -1162,7 +1234,7 @@
     border-bottom: 2px solid transparent;
     color: #64748b;
     background: transparent;
-    font-size: 8.5px;
+    font-size: 12px;
     font-weight: 700;
   }
   .tabs button.active {
@@ -1174,7 +1246,7 @@
     padding: 1px 4px;
     border-radius: 999px;
     background: #f1f5f9;
-    font-size: 7px;
+    font-size: 12px;
   }
   .result-body {
     flex: 1;
@@ -1188,7 +1260,7 @@
     gap: 8px;
     margin-bottom: 5px;
     color: #94a3b8;
-    font-size: 7.5px;
+    font-size: 12px;
   }
   .issue-list {
     display: flex;
@@ -1220,7 +1292,7 @@
     border-radius: 999px;
     color: #92400e;
     background: #fef3c7;
-    font-size: 6.5px;
+    font-size: 12px;
     font-weight: 800;
     text-transform: uppercase;
   }
@@ -1235,18 +1307,18 @@
   .issue-copy strong {
     display: block;
     font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-    font-size: 8px;
+    font-size: 12px;
   }
   .issue-copy small {
     color: #94a3b8;
-    font-size: 6.5px;
+    font-size: 12px;
     font-weight: 500;
   }
   .issue-message {
     display: block;
     margin: 1px 0;
     color: #64748b;
-    font-size: 7.5px;
+    font-size: 12px;
     line-height: 1.35;
   }
   .issue-copy code {
@@ -1254,13 +1326,13 @@
     overflow: hidden;
     color: #b45309;
     font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-    font-size: 7px;
+    font-size: 12px;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .issue-kind {
     color: #94a3b8;
-    font-size: 6.5px;
+    font-size: 12px;
     white-space: nowrap;
   }
   .pager {
@@ -1270,11 +1342,11 @@
     gap: 6px;
     margin-top: 6px;
     color: #64748b;
-    font-size: 7.5px;
+    font-size: 12px;
   }
   .pager button {
     padding: 4px 7px;
-    font-size: 7.5px;
+    font-size: 12px;
   }
   .empty {
     padding: 22px 16px;
@@ -1291,17 +1363,17 @@
     display: block;
     margin-bottom: 3px;
     color: #172033;
-    font-size: 9px;
+    font-size: 12px;
   }
   .empty p {
     margin: 3px 0;
-    font-size: 7.5px;
+    font-size: 12px;
     line-height: 1.45;
   }
   .loading {
     padding: 24px;
     color: #64748b;
-    font-size: 9px;
+    font-size: 12px;
     text-align: center;
   }
   .recipe-cards {
@@ -1320,11 +1392,11 @@
     display: block;
   }
   .recipe-cards strong {
-    font-size: 12px;
+    font-size: 13px;
   }
   .recipe-cards span {
     color: #94a3b8;
-    font-size: 6.5px;
+    font-size: 12px;
     text-transform: uppercase;
   }
   .field-detail {
@@ -1338,32 +1410,32 @@
   }
   .field-title h3 {
     margin: 0 0 2px;
-    font-size: 12px;
+    font-size: 13px;
   }
   .field-title p {
     margin: 0;
     color: #64748b;
-    font-size: 8px;
+    font-size: 12px;
   }
   .link {
     padding: 3px 5px;
     border: 0;
     color: #2563eb;
     background: transparent;
-    font-size: 7.5px;
+    font-size: 12px;
   }
   dl {
     display: grid;
     grid-template-columns: 75px 1fr;
     gap: 3px 7px;
     margin: 8px 0;
-    font-size: 8px;
+    font-size: 12px;
   }
   dt {
     color: #94a3b8;
     font-weight: 700;
     text-transform: uppercase;
-    font-size: 6.5px;
+    font-size: 12px;
   }
   dd {
     margin: 0;
@@ -1373,7 +1445,7 @@
   .detail-label {
     margin: 7px 0 3px;
     color: #94a3b8;
-    font-size: 6.5px;
+    font-size: 12px;
     font-weight: 800;
     text-transform: uppercase;
   }
@@ -1388,7 +1460,7 @@
     color: #3730a3;
     background: #eef2ff;
     font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-    font-size: 7px;
+    font-size: 12px;
   }
   @media (max-width: 1000px) {
     .body {

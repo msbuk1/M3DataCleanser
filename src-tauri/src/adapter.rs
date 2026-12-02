@@ -225,6 +225,9 @@ mod tests {
         assert_eq!(take_line(&mut buffer), None);
 
         buffer.extend_from_slice(b"ee\"}\n");
-        assert_eq!(take_line(&mut buffer).as_deref(), Some("{\"id\":\"three\"}"));
+        assert_eq!(
+            take_line(&mut buffer).as_deref(),
+            Some("{\"id\":\"three\"}")
+        );
     }
 }

@@ -26,35 +26,6 @@
   type WorkspaceKind = "source" | "plan" | "mapping" | "approval";
   type ActiveWorkspace = { kind: WorkspaceKind; run: TargetRun };
 
-  const ZOOM_KEY = "m3mw.uiZoom";
-
-  const referenceCards = [
-    {
-      code: "MI",
-      title: "MI contracts",
-      body: "Program and transaction input fields, required flags, lengths, and descriptions.",
-      slice: "Slice 6",
-    },
-    {
-      code: "TBL",
-      title: "M3 tables",
-      body: "Advisory physical table and column context from MDP.",
-      slice: "Slice 6",
-    },
-    {
-      code: "CNV",
-      title: "Conversion tables",
-      body: "Shared reference values, project aliases, coverage, and confidence.",
-      slice: "Slices 3 and 6",
-    },
-    {
-      code: "REC",
-      title: "M3 records",
-      body: "Target-scoped Lst/Get lookup for existing or loaded records.",
-      slice: "Slice 7",
-    },
-  ];
-
   let page = $state<Surface>("project");
   let project = $state<ProjectSnapshot | null>(null);
   let targets = $state<TargetSummary[]>([]);
@@ -69,7 +40,6 @@
   let selectedPlanRunId = $state("");
   let selectedMappingRunId = $state("");
   let selectedApprovalRunId = $state("");
-  let uiZoom = $state("1.25");
   let referenceTab = $state<"contracts" | "records">("contracts");
   let referenceTargetId = $state("");
   let referenceField = $state("");
@@ -114,6 +84,12 @@
     }
   });
 
+  $effect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => (notice = ""), 6000);
+    return () => clearTimeout(timer);
+  });
+
   async function loadReference(targetId: string) {
     referenceLoading = true;
     try {
@@ -153,27 +129,13 @@
   });
 
   onMount(() => {
-    const saved = localStorage.getItem(ZOOM_KEY);
-    if (saved && ["1", "1.15", "1.25", "1.5", "1.75"].includes(saved)) {
-      uiZoom = saved;
-    }
     tauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
     if (!tauri) {
       error = "This workbench shell runs inside Tauri. Start it with npm run tauri dev.";
       return;
     }
-    void applyZoom();
     void load();
   });
-
-  async function applyZoom() {
-    try {
-      await invoke("ui_set_zoom", { scale: Number(uiZoom) });
-      localStorage.setItem(ZOOM_KEY, uiZoom);
-    } catch (reason) {
-      error = String(reason);
-    }
-  }
 
   async function load() {
     try {
@@ -530,16 +492,6 @@
     </nav>
 
     <div class="context">
-      <label class="zoom-control" title="Text size">
-        <span>Text</span>
-        <select bind:value={uiZoom} onchange={applyZoom} disabled={busy} aria-label="Text size">
-          <option value="1">100%</option>
-          <option value="1.15">115%</option>
-          <option value="1.25">125%</option>
-          <option value="1.5">150%</option>
-          <option value="1.75">175%</option>
-        </select>
-      </label>
       {#if project}
         <span class="context-item"><small>Project</small><strong>{project.manifest.name}</strong></span>
         <span class="context-item"><small>Tenant</small><strong>{project.manifest.tenant ? project.manifest.tenant.tenant : "Not connected"}</strong></span>
@@ -553,9 +505,6 @@
 
   {#if error}
     <div class="banner error"><strong>Something went wrong</strong><span>{error}</span></div>
-  {/if}
-  {#if notice}
-    <div class="banner notice">{notice}</div>
   {/if}
 
   <main class="body" class:workspace={activePanel !== null}>
@@ -894,24 +843,6 @@
       {:else}
         <div class="empty"><strong>Select a target.</strong></div>
       {/if}
-
-      <div class="surface-grid reference-surfaces">
-        {#each referenceCards as card}
-          <article class="surface-card">
-            <div class="surface-card-head">
-              <span class="surface-icon">{card.code}</span>
-              <span class="planned">{card.slice}</span>
-            </div>
-            <h2>{card.title}</h2>
-            <p>{card.body}</p>
-            {#if card.code === "REC"}
-              <button class="card-link" onclick={() => (referenceTab = "records")}>
-                Open M3 records →
-              </button>
-            {/if}
-          </article>
-        {/each}
-      </div>
       {:else}
         <M3Records {targets} {project} onsettings={() => (page = "settings")} />
       {/if}
@@ -936,6 +867,13 @@
       {/if}
     {/if}
   </main>
+
+  {#if notice}
+    <div class="toast" role="status" aria-live="polite">
+      <span>{notice}</span>
+      <button class="toast-close" aria-label="Dismiss message" onclick={() => (notice = "")}>×</button>
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -965,12 +903,14 @@
   .shell {
     display: flex;
     flex-direction: column;
-    min-height: 100vh;
-    overflow-x: hidden;
+    height: 100vh;
+    min-height: 0;
+    overflow: hidden;
     background: #f3f6fb;
   }
   .topbar {
     display: flex;
+    flex: 0 0 auto;
     flex-wrap: wrap;
     align-content: center;
     align-items: center;
@@ -995,7 +935,7 @@
     color: #fff;
     background: linear-gradient(135deg, #2563eb, #1e40af);
     box-shadow: 0 4px 10px rgba(37, 99, 235, 0.24);
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 850;
   }
   .brand strong,
@@ -1009,7 +949,7 @@
   .brand small {
     margin-top: 2px;
     color: #64748b;
-    font-size: 9px;
+    font-size: 12px;
   }
   .nav {
     display: flex;
@@ -1023,7 +963,7 @@
     border-bottom: 2px solid transparent;
     color: #64748b;
     background: transparent;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 650;
   }
   .nav button:hover {
@@ -1044,7 +984,7 @@
     border-bottom: 2px solid #2563eb;
     color: #1d4ed8;
     background: #eff6ff;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 700;
   }
   .nav-workspace-label {
@@ -1057,7 +997,7 @@
     overflow: hidden;
     max-width: 190px;
     color: #64748b;
-    font-size: 9px;
+    font-size: 12px;
     font-weight: 600;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1083,7 +1023,7 @@
   }
   .context-item small {
     color: #94a3b8;
-    font-size: 8px;
+    font-size: 12px;
     font-weight: 750;
     letter-spacing: 0.06em;
     text-transform: uppercase;
@@ -1092,37 +1032,18 @@
     max-width: 180px;
     overflow: hidden;
     margin-top: 1px;
-    font-size: 10px;
+    font-size: 12px;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .zoom-control {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    color: #64748b;
-    font-size: 9px;
-    font-weight: 700;
-    text-transform: uppercase;
-  }
-  .zoom-control select {
-    padding: 4px 6px;
-    border: 1px solid #cbd5e1;
-    border-radius: 6px;
-    color: #0f172a;
-    background: #fff;
-    font-size: 10px;
-    font-weight: 600;
-  }
-  .status-pill,
-  .planned {
+  .status-pill {
     display: inline-flex;
     align-items: center;
     padding: 4px 7px;
     border-radius: 999px;
     color: #64748b;
     background: #f1f5f9;
-    font-size: 8.5px;
+    font-size: 12px;
     font-weight: 650;
     white-space: nowrap;
   }
@@ -1134,7 +1055,7 @@
     justify-content: center;
     border-radius: 8px;
     padding: 8px 12px;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 650;
     line-height: 1;
     white-space: nowrap;
@@ -1173,7 +1094,7 @@
     margin: 16px auto 0;
     padding: 10px 13px;
     border-radius: 9px;
-    font-size: 11px;
+    font-size: 12px;
     line-height: 1.45;
   }
   .banner.error {
@@ -1184,32 +1105,78 @@
   .banner.error span {
     white-space: pre-wrap;
   }
-  .banner.notice {
-    border: 1px solid #a7f3d0;
-    color: #065f46;
-    background: #ecfdf5;
-  }
   .banner.warn {
     border: 1px solid #fde68a;
     color: #92400e;
     background: #fffbeb;
   }
+  .toast {
+    position: fixed;
+    right: 22px;
+    bottom: 22px;
+    z-index: 60;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    max-width: min(440px, calc(100vw - 44px));
+    padding: 9px 9px 9px 14px;
+    border: 1px solid #a7f3d0;
+    border-radius: 10px;
+    color: #065f46;
+    background: #ecfdf5;
+    box-shadow: 0 14px 34px rgba(15, 23, 42, 0.18);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.4;
+    animation: toast-in 160ms ease-out;
+  }
+  .toast-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    color: #047857;
+    background: transparent;
+    font-size: 15px;
+    line-height: 1;
+  }
+  .toast-close:hover {
+    background: #d1fae5;
+  }
+  @keyframes toast-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
   .body {
+    flex: 1;
     width: 100%;
     max-width: 1240px;
+    min-height: 0;
     margin: 0 auto;
     padding: 28px 32px 60px;
+    overflow-y: auto;
   }
   .body.workspace {
     flex: 1;
     min-height: 0;
     max-width: none;
     padding: 0;
+    overflow: hidden;
   }
   .eyebrow {
     margin: 0 0 6px;
     color: #2563eb;
-    font-size: 9px;
+    font-size: 12px;
     font-weight: 850;
     letter-spacing: 0.13em;
     text-transform: uppercase;
@@ -1263,7 +1230,7 @@
     border-radius: 999px;
     color: #475569;
     background: #f1f5f9;
-    font-size: 9px;
+    font-size: 12px;
     font-weight: 650;
   }
   .create-card {
@@ -1276,7 +1243,7 @@
     display: block;
     margin-bottom: 5px;
     color: #64748b;
-    font-size: 8.5px;
+    font-size: 12px;
     font-weight: 800;
     letter-spacing: 0.09em;
     text-transform: uppercase;
@@ -1289,7 +1256,7 @@
     border-radius: 8px;
     color: #172033;
     background: #fff;
-    font-size: 12px;
+    font-size: 13px;
   }
   .create-card input:focus,
   .add-target select:focus {
@@ -1304,7 +1271,7 @@
   .create-card > p:last-child {
     margin: 12px 0 0;
     color: #94a3b8;
-    font-size: 9px;
+    font-size: 12px;
     line-height: 1.5;
   }
   .section {
@@ -1320,11 +1287,11 @@
   .section-head p {
     margin: 0;
     color: #64748b;
-    font-size: 10px;
+    font-size: 12px;
   }
   .count {
     color: #94a3b8;
-    font-size: 10px;
+    font-size: 12px;
   }
   .recent-list {
     overflow: hidden;
@@ -1359,7 +1326,7 @@
     border-radius: 7px;
     color: #1d4ed8;
     background: #e8f0ff;
-    font-size: 8px;
+    font-size: 12px;
     font-weight: 850;
   }
   .recent-copy {
@@ -1371,25 +1338,25 @@
     display: block;
   }
   .recent-copy strong {
-    font-size: 10.5px;
+    font-size: 12px;
     font-weight: 700;
   }
   .recent-copy small {
     overflow: hidden;
     margin-top: 2px;
     color: #94a3b8;
-    font-size: 8.5px;
+    font-size: 12px;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .recent-time {
     color: #94a3b8;
-    font-size: 8.5px;
+    font-size: 12px;
     white-space: nowrap;
   }
   .chevron {
     color: #cbd5e1;
-    font-size: 12px;
+    font-size: 13px;
   }
   .project-head {
     display: flex;
@@ -1406,7 +1373,7 @@
     margin: 0;
     color: #94a3b8;
     font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-    font-size: 9.5px;
+    font-size: 12px;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -1433,7 +1400,7 @@
   .project-stats span {
     margin-top: 2px;
     color: #94a3b8;
-    font-size: 8px;
+    font-size: 12px;
     letter-spacing: 0.05em;
     text-transform: uppercase;
   }
@@ -1458,19 +1425,19 @@
   .meta-grid span {
     margin-bottom: 3px;
     color: #94a3b8;
-    font-size: 8px;
+    font-size: 12px;
     font-weight: 800;
     letter-spacing: 0.07em;
     text-transform: uppercase;
   }
   .meta-grid strong {
-    font-size: 10px;
+    font-size: 12px;
   }
   .meta-grid code {
     overflow: hidden;
     color: #475569;
     font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-    font-size: 9px;
+    font-size: 12px;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -1482,7 +1449,7 @@
   .add-target select {
     min-width: 190px;
     padding: 7px 9px;
-    font-size: 10px;
+    font-size: 12px;
   }
   .target-grid {
     display: grid;
@@ -1508,14 +1475,14 @@
   .order {
     color: #94a3b8;
     font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-    font-size: 8px;
+    font-size: 12px;
   }
   .status {
     padding: 3px 6px;
     border-radius: 999px;
     color: #64748b;
     background: #f1f5f9;
-    font-size: 7.5px;
+    font-size: 12px;
     font-weight: 700;
     white-space: nowrap;
   }
@@ -1546,7 +1513,7 @@
   .target-card > p {
     margin: 0;
     color: #64748b;
-    font-size: 9px;
+    font-size: 12px;
   }
   .target-meta {
     display: flex;
@@ -1559,14 +1526,14 @@
     color: #475569;
     background: #f8fafc;
     font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-    font-size: 8px;
+    font-size: 12px;
   }
   .target-facts {
     display: flex;
     gap: 9px;
     margin-top: 8px;
     color: #94a3b8;
-    font-size: 8px;
+    font-size: 12px;
   }
   .target-foot {
     display: flex;
@@ -1575,7 +1542,7 @@
     margin-top: auto;
     padding-top: 10px;
     color: #94a3b8;
-    font-size: 8px;
+    font-size: 12px;
   }
   .target-open {
     width: 100%;
@@ -1585,7 +1552,7 @@
     border-radius: 6px;
     color: #94a3b8;
     background: #fbfdff;
-    font-size: 8.5px;
+    font-size: 12px;
     font-weight: 650;
   }
   .target-open.action {
@@ -1652,11 +1619,11 @@
     display: block;
     margin-bottom: 4px;
     color: #172033;
-    font-size: 12px;
+    font-size: 13px;
   }
   .empty p {
     margin: 0;
-    font-size: 10px;
+    font-size: 12px;
   }
   .surface-head {
     padding-bottom: 18px;
@@ -1666,7 +1633,7 @@
     max-width: 720px;
     margin: 0;
     color: #64748b;
-    font-size: 12px;
+    font-size: 13px;
     line-height: 1.6;
   }
   .reference-tabs {
@@ -1682,7 +1649,7 @@
     border-bottom: 2px solid transparent;
     color: #64748b;
     background: transparent;
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 700;
   }
   .reference-tabs button:hover {
@@ -1705,7 +1672,7 @@
     padding: 7px 9px;
     border: 1px solid #dce4ef;
     border-radius: 7px;
-    font-size: 10px;
+    font-size: 12px;
   }
   .reference-toolbar select {
     min-width: 190px;
@@ -1715,7 +1682,7 @@
   }
   .reference-meta {
     color: #64748b;
-    font-size: 9px;
+    font-size: 12px;
   }
   .source-chip {
     padding: 3px 7px;
@@ -1723,7 +1690,7 @@
     border-radius: 999px;
     color: #92400e;
     background: #fffbeb;
-    font-size: 8px;
+    font-size: 12px;
     font-weight: 800;
     letter-spacing: 0.04em;
     text-transform: uppercase;
@@ -1735,7 +1702,7 @@
   }
   .snapshot-meta {
     color: #64748b;
-    font-size: 8px;
+    font-size: 12px;
   }
   .drift {
     margin-top: 10px;
@@ -1744,7 +1711,7 @@
     border-radius: 8px;
     color: #92400e;
     background: #fffbeb;
-    font-size: 9px;
+    font-size: 12px;
   }
   .drift summary {
     cursor: pointer;
@@ -1765,7 +1732,7 @@
   }
   .drift code {
     color: #78350f;
-    font-size: 8px;
+    font-size: 12px;
   }
   .reference-table-wrap {
     max-height: 390px;
@@ -1778,7 +1745,7 @@
   .reference-table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 9px;
+    font-size: 12px;
   }
   .reference-table th {
     position: sticky;
@@ -1788,7 +1755,7 @@
     border-bottom: 1px solid #e2e8f0;
     color: #64748b;
     background: #f8fafc;
-    font-size: 7px;
+    font-size: 12px;
     font-weight: 800;
     letter-spacing: 0.05em;
     text-align: left;
@@ -1813,64 +1780,16 @@
   .reference-table strong {
     color: #172033;
     font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-    font-size: 9px;
+    font-size: 12px;
   }
   .reference-table td.codes {
     max-width: 220px;
     overflow: hidden;
     color: #3730a3;
     font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-    font-size: 8px;
+    font-size: 12px;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .reference-surfaces {
-    margin-top: 16px;
-  }
-  .surface-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-    margin-top: 18px;
-  }
-  .surface-card {
-    padding: 18px;
-    border: 1px solid #dce4ef;
-    border-radius: 12px;
-    background: #fff;
-    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.03);
-  }
-  .surface-card-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 14px;
-  }
-  .surface-icon {
-    display: grid;
-    place-items: center;
-    width: 30px;
-    height: 30px;
-    border-radius: 8px;
-    color: #1d4ed8;
-    background: #e8f0ff;
-    font-size: 8px;
-    font-weight: 850;
-  }
-  .surface-card p {
-    margin: 0;
-    color: #64748b;
-    font-size: 10px;
-    line-height: 1.55;
-  }
-  .card-link {
-    margin-top: 8px;
-    padding: 0;
-    border: 0;
-    color: #1d4ed8;
-    background: transparent;
-    font-size: 9px;
-    font-weight: 750;
   }
   .dev-link {
     margin-top: 10px;
@@ -1879,7 +1798,7 @@
     display: inline-block;
     margin-top: 10px;
     color: #2563eb;
-    font-size: 9px;
+    font-size: 12px;
     font-weight: 650;
     text-decoration: none;
   }
@@ -1904,9 +1823,6 @@
     }
     .nav button {
       padding: 0 9px;
-    }
-    .zoom-control > span {
-      display: none;
     }
     .context {
       gap: 8px;
@@ -1941,7 +1857,6 @@
     .nav button {
       padding: 0 8px;
     }
-    .surface-grid,
     .meta-grid {
       grid-template-columns: 1fr;
     }

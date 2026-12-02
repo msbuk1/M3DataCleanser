@@ -160,7 +160,7 @@ export type SourcePage = {
 };
 
 export type PlanParams = {
-  mode?: "both" | "leading" | "trailing";
+  mode?: "both" | "leading" | "trailing" | "none";
   collapse_inner?: boolean;
   case?: "upper" | "lower" | "title";
   find?: string;
@@ -267,7 +267,25 @@ export type ConversionTable = {
   source_label: string;
   target_length: number | null;
   note: string;
+  stco?: string | null;
+  synced_at?: number | null;
   mappings: ConversionMapping[];
+};
+
+export type ConversionRebuildSummary = {
+  rebuilt: number;
+  skipped: number;
+  errors: string[];
+};
+
+export type M3CodeValue = { key: string; name: string };
+
+export type M3CodePage = {
+  code_type: string;
+  values: M3CodeValue[];
+  fields: string[];
+  has_more: boolean;
+  next_start: string | null;
 };
 
 export type ConversionCoverage = {
@@ -411,6 +429,7 @@ export type Mapping = {
   updated_at: number;
   notes: string;
   mappings: Record<string, string>;
+  static_values: Record<string, string>;
 };
 
 export type MappingSaveResult = { project: ProjectSnapshot; mapping: Mapping };

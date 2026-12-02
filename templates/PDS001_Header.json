@@ -39,7 +39,8 @@
       ],
       "keys": [
         "FACI",
-        "PRNO"
+        "PRNO",
+        "STRT"
       ],
       "outputs": [
         "FACI",
@@ -52,8 +53,42 @@
         "EOQT"
       ],
       "page_size": 1,
-      "status": "provisional",
-      "note": "Confirm PDS001MI/Get in MRS002 for this tenant before relying on the live lookup."
+      "status": "standard",
+      "note": "Tenant requires STRT (structure type) with FACI and PRNO. Live-verified."
+    },
+    {
+      "id": "product-structures-from-number",
+      "label": "Product structures from number",
+      "kind": "Lst",
+      "program": "PDS001MI",
+      "transaction": "List",
+      "context": [
+        "CONO",
+        "DIVI"
+      ],
+      "filters": [
+        "FACI",
+        "PRNO",
+        "STRT"
+      ],
+      "paging": [
+        "FACI",
+        "PRNO",
+        "STRT"
+      ],
+      "outputs": [
+        "FACI",
+        "PRNO",
+        "STRT",
+        "STAT",
+        "RESP",
+        "PRTX",
+        "UNMS",
+        "EOQT"
+      ],
+      "page_size": 50,
+      "status": "standard",
+      "note": "Returns structures starting at the entered facility, product, and structure type. Live-verified."
     }
   ],
   "fields": [

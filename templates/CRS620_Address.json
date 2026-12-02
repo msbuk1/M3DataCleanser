@@ -1,0 +1,205 @@
+{
+  "label": "CRS620 · Supplier Address",
+  "entity": "SupplierAddress",
+  "mi_program": "CRS620MI",
+  "transaction": "AddAddress",
+  "keys": [
+    "SUNO",
+    "ADTE",
+    "ADID"
+  ],
+  "order": 8,
+  "source_doc": "CRS620MI/AddAddress ? live MI input metadata",
+  "code_tables": [
+    "CSCD"
+  ],
+  "field_count": 25,
+  "cross_checks": [
+    {
+      "parent": "CRS620.json",
+      "parent_keys": [
+        "SUNO"
+      ],
+      "child_keys": [
+        "SUNO"
+      ]
+    }
+  ],
+  "fields": [
+    {
+      "name": "SUNO",
+      "desc": "Supplier number",
+      "len": 10,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "ADTE",
+      "desc": "Address type",
+      "len": 2,
+      "type": "number",
+      "required": true
+    },
+    {
+      "name": "ADID",
+      "desc": "Address number",
+      "len": 6,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "STDT",
+      "desc": "Start date",
+      "len": 10,
+      "type": "date",
+      "required": false
+    },
+    {
+      "name": "SUNM",
+      "desc": "Supplier name",
+      "len": 36,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "ADR1",
+      "desc": "Address line 1",
+      "len": 36,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "ADR2",
+      "desc": "Address line 2",
+      "len": 36,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "ADR3",
+      "desc": "Address line 3",
+      "len": 36,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "ADR4",
+      "desc": "Address line 4",
+      "len": 36,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "TOWN",
+      "desc": "City",
+      "len": 20,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "ECAR",
+      "desc": "State",
+      "len": 2,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "PONO",
+      "desc": "Postal code",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "CSCD",
+      "desc": "Country",
+      "len": 3,
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "PNOD",
+      "desc": "Planning node",
+      "len": 15,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "PRIA",
+      "desc": "Printout code",
+      "len": 1,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "ADVI",
+      "desc": "Via address",
+      "len": 6,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "EDES",
+      "desc": "Place",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "GEOX",
+      "desc": "Geographic cod X",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "GEOY",
+      "desc": "Geographic code Y",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "GEOZ",
+      "desc": "Geographic cod Z",
+      "len": 17,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "FRCO",
+      "desc": "County ID",
+      "len": 7,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "GEOC",
+      "desc": "Geographical code",
+      "len": 9,
+      "type": "number",
+      "required": false
+    },
+    {
+      "name": "SADR",
+      "desc": "Supplier┬┤s address reference",
+      "len": 15,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "SPLE",
+      "desc": "Standard point location code",
+      "len": 10,
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "RASN",
+      "desc": "Rail station",
+      "len": 10,
+      "type": "string",
+      "required": false
+    }
+  ]
+}

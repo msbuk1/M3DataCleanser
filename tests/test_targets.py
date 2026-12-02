@@ -74,8 +74,9 @@ def test_reload_picks_up_a_new_template(tmp_path):
 def test_real_catalogue_is_ordered_and_scoped():
     names = TARGETS.list()
     assert names[0] == "MMS200_Basic.json"
-    assert names[-1] == "PDS001_Header.json"
-    assert len(names) == 6
+    assert names[-1] == "CRS620_Address.json"
+    assert len(names) == 8
+    assert names[6:8] == ["CRS610_Address.json", "CRS620_Address.json"]
 
     assert TARGETS.get("MMS200_Basic.json").defaults["STAT"] == "20"
     assert TARGETS.get("MMS200_Whs.json").defaults["ORTY"] == "P01"

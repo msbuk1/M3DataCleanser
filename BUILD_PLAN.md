@@ -4,7 +4,7 @@
 - **Supersedes:** the phase-oriented Tauri port plan. The old plan is historical context, not the current sequence.
 - **Target:** Windows 10/11 x64, release 1.
 - **Delivery:** Tauri 2 + Svelte 5, Rust-owned domain and state, persistent Python/pandas sidecar.
-- **Release bar:** one consultant completes one real pilot target through approved upload without developer or Excel workarounds. The product supports the curated MMS200 / CRS610 / CRS620 / PDS001 set and up to 10,000 rows per target.
+- **Release bar:** one consultant completes one real pilot target through approved upload without developer or Excel workarounds. The product supports the curated MMS200 / CRS610 / CRS620 / PDS001 set, plus customer and supplier address targets, and up to 10,000 rows per target.
 
 ---
 
@@ -82,7 +82,7 @@ What must change or retire:
 | Surface | Purpose |
 |---|---|
 | **Project** | The migration workflow: source → cleanse (pipeline + column trace) → map → validate → migration set → approve/upload. |
-| **Reference** | Read-only exploration: MI input contracts, advisory M3 tables, conversion tables, and target-scoped M3 record lookup. Mapping and validation link into the relevant item contextually. |
+| **Reference** | Read-only exploration: MI input contracts and target-scoped M3 record lookup. Conversion tables are managed inside the Plan workspace, under Tables. |
 | **Settings** | App and tenant configuration: tenant connection, company/division defaults, metadata-cache management, recent projects, diagnostics and support bundle. |
 
 The project header shows tenant/company and connection status; each target run shows its division. The connection is not part of the project workflow, and the metadata browser is not inside Settings.
@@ -151,7 +151,7 @@ Each slice is end-to-end: domain, persistence, UI, and tests. Slices can be deve
 
 | # | Slice | User-visible outcome | Exit gate |
 |---:|---|---|---|
-| 1 | Workbench shell and project | Create, save, reopen a project and see the six targets | Project round-trip; target catalogue; release build |
+| 1 | Workbench shell and project | Create, save, reopen a project and see the curated targets | Project round-trip; target catalogue; release build |
 | 2 | Source intake and profile | Add CSV/XLSX, see initial findings and paged preview | Text/`src_row` fixtures; 10k-row preview |
 | 3 | Cleansing plan and tables | Build, save, and preview an ordered plan with conversion tables | Python parity for recipes; coverage/length blocking |
 | 4 | Mapping and validation | Map fields, see blocking issues, export ERRORS + Audit | Every issue kind; golden comparison |
@@ -170,7 +170,7 @@ Each slice is end-to-end: domain, persistence, UI, and tests. Slices can be deve
 
 **Status:** locally implemented and packaged; see `docs/slice1-results.md`. Clean-VM, WebView2-absent, and signing checks remain in Slice 10.
 
-**Outcome:** A consultant can create a named project, choose a folder, save it, reopen it offline, and see the six curated targets. The prototype page is no longer the product shell.
+**Outcome:** A consultant can create a named project, choose a folder, save it, reopen it offline, and see the curated targets, including customer and supplier addresses. The prototype page is no longer the product shell.
 
 **Build**
 
@@ -187,7 +187,7 @@ Each slice is end-to-end: domain, persistence, UI, and tests. Slices can be deve
 **Testable milestones**
 
 1. **Project round-trip** — create a project, add a target, save, close, reopen; manifest version, name, target list, source refs, and evidence paths match. Pass: Rust integration test + manual reopen offline.
-2. **Target catalogue** — the six targets load in declared order with stable IDs and friendly labels; no network. Pass: Rust test + UI list matches.
+2. **Target catalogue** — the curated targets load in declared order with stable IDs, JSON labels, and parent cross-checks; no network. Pass: Rust test + UI list matches.
 3. **Folder safety** — project folders with spaces, Unicode, and long paths work; source files are not copied. Pass: path fixture test + manual check.
 4. **Release shell** — the workbench shell is in the release build; the connection/metadata prototype is not the landing page. Pass: `npm run build` + installed app check.
 5. **Settings/recent** — recent projects and last folder survive restart; settings contain no secrets. Pass: restart test + file scan.
@@ -280,7 +280,7 @@ Each slice is end-to-end: domain, persistence, UI, and tests. Slices can be deve
 
 **Testable milestones**
 
-1. **Target contract** — six targets load with expected fields, lengths, required flags, defaults, and code tables; MMS defaults never leak to CRS/PDS. Pass: target fixtures.
+1. **Target contract** — the curated targets load with expected fields, lengths, required flags, defaults, and code tables; MMS defaults never leak to CRS/PDS. Pass: target fixtures.
 2. **Mapping** — auto-suggest never blocks manual correction; missing required fields are visible; duplicate target mappings are rejected; only mapped columns export; contextual Reference links open the correct contract/field. Pass: mapping fixtures + UI check.
 3. **Issue kinds** — every issue kind, severity, stage, field, target, and `src_row` matches the golden fixture; duplicate/key-space checks run on real templates. Pass: per-kind tests.
 4. **Audit** — recipe changes and dedupe rows survive validation; ERRORS keeps seven columns; Audit carries before/after and snapshots. Pass: golden ERRORS/Audit comparison.
@@ -308,8 +308,8 @@ Each slice is end-to-end: domain, persistence, UI, and tests. Slices can be deve
 
 **Testable milestones**
 
-1. **Add/replace/order** — Basic → Fac → Whs → CRS610 → CRS620 → PDS001 loads in declared order; replacing a target replaces its member. Pass: migration-set test.
-2. **Cross-checks** — Basic→Fac→Whs and PDS001 parent/child relationships pass on valid fixtures; orphan, missing parent, and missing key cases produce the expected issues. Pass: cross-check fixtures.
+1. **Add/replace/order** — Basic → Fac → Whs → CRS610 → CRS620 → PDS001 → customer address → supplier address loads in declared order; replacing a target replaces its member. Pass: migration-set test.
+2. **Cross-checks** — Basic→Fac→Whs, PDS001, and the address parent/child relationships pass on valid fixtures; orphan, missing parent, and missing key cases produce the expected issues. Pass: cross-check fixtures.
 3. **Composite keys** — `FACI+ITNO` and `ITNO → PRNO` work with source-row traceability.
 4. **Staleness** — changing the source or plan marks the member stale; reopening a new source preserves the set; re-add and re-approve are explicit.
 5. **Scope** — members from different tenants/companies cannot mix; divisions are recorded and displayed; incompatible scopes block checks.
@@ -351,10 +351,10 @@ Each slice is end-to-end: domain, persistence, UI, and tests. Slices can be deve
 
 ### Slice 7 — Read-only M3 record lookup
 
-**Status:** locally implemented and packaged; see `docs/slice7-results.md`. The
-tenant catalogue declares `CRS610`, `CRS620`, `MMS200`, and `PDS001` reads. Live
-queries remain pending tenant read authorization and MRS002 confirmation of the
-provisional `CRS620MI/GetBasicData` and `PDS001MI/Get` names.
+**Status:** locally implemented and packaged; see `docs/slice7-results.md`.
+Every declared read on the six curated targets is live-verified, including both
+lists and pagination. The remaining checks are the permission-denial case, the
+post-EVS100 spot check, and the log/artifact scan.
 
 **Outcome:** A consultant can answer “does this customer/item already exist?” before load and “is it there?” after EVS100 without leaving the workbench or writing data.
 
@@ -470,10 +470,10 @@ provisional `CRS620MI/GetBasicData` and `PDS001MI/Get` names.
 - [ ] Installer and window show **M3 Migration Workbench**; legacy Python references remain **M3 Data Cleanser**.
 - [ ] Project, Reference, and Settings are distinct; the connection lives in Settings, metadata browsing lives in Reference, and contextual links work.
 - [ ] Reference record lookup is target-scoped, paged, read-only, and never issues Add/Change calls.
-- [ ] All six curated targets load, map, validate, generate, and export.
+- [ ] All curated targets load, map, validate, generate, and export, including customer and supplier addresses.
 - [ ] Customer identity policy (explicit/sequence/direct) and `CONO`/`DIVI` context are covered by fixtures and tenant context.
 - [ ] Settings and recent projects survive restart without secrets.
-- [ ] MMS200 Basic → Fac → Whs and PDS001 cross-checks pass; CRS610/CRS620 single-target fixtures pass.
+- [ ] MMS200 Basic → Fac → Whs, PDS001, and CRS610/CRS620 address parent checks pass; single-target fixtures pass.
 - [ ] Duplicate keys, key spaces, length overflow, code tables, defaults, and duplicate mappings produce the expected issues.
 - [ ] ERRORS keeps seven columns; Audit carries before/after, stage, recipe step, dedupe rows, hashes, and snapshots.
 - [ ] Backend-service or interactive SSO `.ionapi`; no secret/token on disk or in logs; no persistent SSO profile.
@@ -566,5 +566,5 @@ provisional `CRS620MI/GetBasicData` and `PDS001MI/Get` names.
 4. Slice 4 is locally implemented; see `docs/slice4-results.md`. Mapping, context, customer identity, validation, ERRORS/Audit export, and the Reference contract browser are green.
 5. Slice 5 is locally implemented; see `docs/slice5-results.md`. The migration-set canvas, load order, dependency checks, staleness, and explicit target removal are green.
 6. Slice 6 is verified live through interactive SSO; see `docs/slice6-results.md`. CRS610 and MMS200 returned live MI input snapshots, session restore and 401/403 handling are fixed, and the scoped offline cache is in place. The release Settings panel owns interactive sign-in; `/prototype/connection` remains a legacy development tool. Backend-service parity still needs an administrator-provided credential.
-7. Slice 7 (read-only M3 record lookup) is locally implemented and packaged; see `docs/slice7-results.md`. The declared Get/Lst transactions are in the target templates, the Reference surface pages and rejects undeclared reads, and no write path is exposed. Live tenant queries still need read authorization and MRS002 confirmation of the two provisional transaction names.
+7. Slice 7 (read-only M3 record lookup) is locally implemented and packaged; see `docs/slice7-results.md`. Every declared read on the six curated targets is live-verified, including both lists and pagination. The remaining Slice 7 checks are denial, post-EVS100, and the log/artifact scan.
 8. Slice 8 is locally implemented, packaged, and verified live; see `docs/slice8-results.md`. Slice 9 (upload, EVS100 handoff, explicit cleanup) is next; it depends on the approved file and the tenant file-API confirmations.

@@ -387,11 +387,7 @@ fn check_issue(
     }
 }
 
-fn push_issue(
-    issues: &mut Vec<ValidationIssue>,
-    truncated: &mut bool,
-    issue: ValidationIssue,
-) {
+fn push_issue(issues: &mut Vec<ValidationIssue>, truncated: &mut bool, issue: ValidationIssue) {
     if issues.len() < ISSUE_LIMIT {
         issues.push(issue);
     } else {
@@ -400,8 +396,8 @@ fn push_issue(
 }
 
 fn read_parquet(path: &Path) -> Result<DataFrame, String> {
-    let file = File::open(path)
-        .map_err(|error| format!("Could not open {}: {error}", path.display()))?;
+    let file =
+        File::open(path).map_err(|error| format!("Could not open {}: {error}", path.display()))?;
     ParquetReader::new(file)
         .finish()
         .map_err(|error| format!("Could not read {}: {error}", path.display()))
@@ -717,12 +713,7 @@ pub fn migration_set_get(
         ),
         None => (Vec::new(), None, false),
     };
-    Ok(build_snapshot(
-        &members,
-        reports,
-        checked_at,
-        checks_stale,
-    ))
+    Ok(build_snapshot(&members, reports, checked_at, checks_stale))
 }
 
 fn plan_reports(
@@ -839,7 +830,9 @@ pub async fn migration_set_check(
     let (mut reports, jobs) = plan_reports(&members, &child_paths)?;
     if !jobs.is_empty() {
         let results = tauri::async_runtime::spawn_blocking(move || {
-            jobs.into_iter().map(run_job).collect::<Result<Vec<_>, String>>()
+            jobs.into_iter()
+                .map(run_job)
+                .collect::<Result<Vec<_>, String>>()
         })
         .await
         .map_err(|error| format!("Cross-check task failed: {error}"))??;
@@ -879,12 +872,7 @@ pub async fn migration_set_check(
         write_set(&migration_file(project), &file)?;
     }
 
-    Ok(build_snapshot(
-        &members,
-        reports,
-        Some(checked_at),
-        false,
-    ))
+    Ok(build_snapshot(&members, reports, Some(checked_at), false))
 }
 
 #[cfg(test)]
@@ -902,7 +890,9 @@ mod tests {
                 .into(),
                 Series::new(
                     column.into(),
-                    rows.iter().map(|row| row.1.to_owned()).collect::<Vec<String>>(),
+                    rows.iter()
+                        .map(|row| row.1.to_owned())
+                        .collect::<Vec<String>>(),
                 )
                 .into(),
             ],
@@ -921,12 +911,16 @@ mod tests {
                 .into(),
                 Series::new(
                     "FACI".into(),
-                    rows.iter().map(|row| row.1.to_owned()).collect::<Vec<String>>(),
+                    rows.iter()
+                        .map(|row| row.1.to_owned())
+                        .collect::<Vec<String>>(),
                 )
                 .into(),
                 Series::new(
                     "ITNO".into(),
-                    rows.iter().map(|row| row.2.to_owned()).collect::<Vec<String>>(),
+                    rows.iter()
+                        .map(|row| row.2.to_owned())
+                        .collect::<Vec<String>>(),
                 )
                 .into(),
             ],
@@ -942,11 +936,7 @@ mod tests {
         }
     }
 
-    fn loaded(
-        target_id: &str,
-        status: &str,
-        cross_checks: Vec<TargetCrossCheck>,
-    ) -> LoadedMember {
+    fn loaded(target_id: &str, status: &str, cross_checks: Vec<TargetCrossCheck>) -> LoadedMember {
         let dependencies = cross_checks
             .iter()
             .map(|check| check.parent.clone())
@@ -964,7 +954,11 @@ mod tests {
                 metadata_snapshot_id: None,
                 division: Some("001".into()),
                 source_linked: status != "empty",
-                source_state: if status == "empty" { "none".into() } else { "ok".into() },
+                source_state: if status == "empty" {
+                    "none".into()
+                } else {
+                    "ok".into()
+                },
                 status: status.into(),
                 rows: 1,
                 errors: 0,
@@ -978,7 +972,11 @@ mod tests {
                 target_run_id: format!("run-{target_id}"),
                 target_id: target_id.into(),
                 source_sha256: "abc".into(),
-                source_state: if status == "empty" { "none".into() } else { "ok".into() },
+                source_state: if status == "empty" {
+                    "none".into()
+                } else {
+                    "ok".into()
+                },
                 plan_version: 0,
                 mapping_version: 0,
                 contract_hash: "hash".into(),
@@ -1054,7 +1052,10 @@ mod tests {
         );
         let parent = loaded("MMS200_Basic", "ready", Vec::new());
         let paths = vec![
-            ("run-MMS200_Basic".to_string(), PathBuf::from("parent.parquet")),
+            (
+                "run-MMS200_Basic".to_string(),
+                PathBuf::from("parent.parquet"),
+            ),
             ("run-MMS200_Fac".to_string(), PathBuf::from("child.parquet")),
         ];
         let (reports, jobs) = plan_reports(&[parent, child], &paths).expect("plan");
@@ -1241,6 +1242,7 @@ mod tests {
             plan_version: 0,
             mapping_version: 0,
             contract_hash: "hash".into(),
+            conversions_hash: String::new(),
             company: None,
             division: None,
             customer_policy: None,
@@ -1252,7 +1254,8 @@ mod tests {
 
     #[test]
     fn jobs_read_validated_parquet_and_keep_source_rows() {
-        let folder = std::env::temp_dir().join(format!("m3-migration-test-{}", uuid::Uuid::new_v4()));
+        let folder =
+            std::env::temp_dir().join(format!("m3-migration-test-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&folder).expect("temp folder");
         let child_path = folder.join("child.parquet");
         let parent_path = folder.join("parent.parquet");

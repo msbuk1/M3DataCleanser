@@ -12,17 +12,12 @@ read and the working area smaller than the app window.
 
 ## Change
 
-### Text size
+### Text size (superseded 2026-12-01)
 
-- Added a **Text** control to the top bar: 100%, 115%, 125%, 150%, 175%.
-- Default is **125%** for a readable baseline.
-- The main window starts maximized (with a 1280×800 restore size), so the
-  full-page workspaces use the available screen.
-- The control uses the native WebView zoom (`ui_set_zoom` → `set_zoom`), so
-  layout, viewport units, and text scale together.
-- The choice is stored in `localStorage` and re-applied on startup.
-- The top bar wraps and the brand text collapses at narrower effective widths,
-  so the control and the Save/Close actions stay reachable.
+The temporary **Text** zoom control was removed. It scaled the whole WebView
+layout while the underlying type scale stayed at 6.5–10 px, so labels were still
+too small at 100% and headings grew unnecessarily. The workbench now uses a
+fixed type scale with a 12 px (9 pt) floor; see `docs/ui-polish-results.md`.
 
 ### Full-page workspaces
 
@@ -41,7 +36,7 @@ read and the working area smaller than the app window.
 - `npm run build`: passes.
 - 114 Rust tests and 128 Python tests still pass.
 - Layout screenshots at effective widths 819, 887, and 1242 CSS px confirm the
-  top bar, text control, and workspace tab remain reachable.
+  top bar and workspace tab remain reachable.
 - Tauri window: Plan and Approve & upload open as full-page tabs with the target
   run in the nav and no scrim.
 - Installer rebuilt and smoke-tested:
@@ -51,6 +46,6 @@ read and the working area smaller than the app window.
 
 ## Limits
 
-- This is an app-wide zoom, not a per-component typography rewrite. At 175% on
-  a small window, data tables still scroll horizontally.
-- The chosen text size is a workstation preference, not a project setting.
+- The app-wide zoom was removed on 2026-12-01; text size now follows the fixed
+  utility scale and Windows display scaling.
+- Data tables still scroll horizontally on narrow windows.

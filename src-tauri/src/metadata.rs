@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Manager, State};
 use uuid::Uuid;
@@ -23,6 +23,157 @@ use crate::project::{Project, ProjectState, TargetRun, TenantBinding};
 const CACHE_LAYOUT: &str = "v1";
 const SNAPSHOT_SCHEMA_VERSION: u32 = 1;
 const CONTEXT_FIELDS: [&str; 2] = ["CONO", "DIVI"];
+
+#[derive(Debug, Serialize)]
+pub struct ProgramTransactionSummary {
+    pub transaction_name: String,
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct M3FieldSummary {
+    pub name: String,
+    pub data_type: Option<String>,
+    pub length: Option<String>,
+    pub description: Option<String>,
+    pub mandatory: Option<String>,
+}
+
+#[tauri::command]
+pub async fn metadata_transaction_fields(
+    state: State<'_, ConnectionState>,
+    program: String,
+    transaction: String,
+    transaction_type: Option<String>,
+) -> Result<Vec<M3FieldSummary>, String> {
+    let program = program.trim().to_uppercase();
+    let transaction = transaction.trim().to_owned();
+    if program.is_empty() || transaction.is_empty() {
+        return Err("Enter both an MI program and transaction.".into());
+    }
+    let transaction_type = transaction_type
+        .unwrap_or_else(|| "O".into())
+        .to_uppercase();
+    let config = connection::loaded_config(&state)?;
+    let url = connection::mi_url(
+        &config,
+        "MRS001MI",
+        "LstAdtFieldInf",
+        &[
+            ("maxrecs", "500"),
+            ("returncols", "FLNM,TYPE,LENG,FLDS,MAND"),
+        ],
+        &[
+            ("MINM", &program),
+            ("TRNM", &transaction),
+            ("TRTP", &transaction_type),
+        ],
+    )?;
+    let value = connection::ion_get_json(&state, url).await?;
+    let failed = value
+        .get("nrOfFailedTransactions")
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
+    if failed > 0 || value.get("wasTerminated").and_then(Value::as_bool) == Some(true) {
+        return Err(format!(
+            "M3 returned a failed field metadata list for {program}/{transaction}."
+        ));
+    }
+    let records = value
+        .get("results")
+        .and_then(Value::as_array)
+        .and_then(|results| results.first())
+        .and_then(|result| result.get("records"))
+        .and_then(Value::as_array)
+        .ok_or_else(|| format!("M3 returned no field metadata for {program}/{transaction}."))?;
+    let text = |record: &Value, key: &str| {
+        record
+            .get(key)
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .or_else(|| {
+                record
+                    .get(key)
+                    .and_then(Value::as_u64)
+                    .map(|number| number.to_string())
+            })
+    };
+    Ok(records
+        .iter()
+        .filter_map(|record| {
+            let name = text(record, "FLNM")?;
+            Some(M3FieldSummary {
+                name,
+                data_type: text(record, "TYPE"),
+                length: text(record, "LENG"),
+                description: text(record, "FLDS"),
+                mandatory: text(record, "MAND"),
+            })
+        })
+        .collect())
+}
+
+#[tauri::command]
+pub async fn metadata_program_transactions(
+    state: State<'_, ConnectionState>,
+    program: String,
+) -> Result<Vec<ProgramTransactionSummary>, String> {
+    let program = program.trim().to_uppercase();
+    if program.is_empty()
+        || !program
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || character == '_')
+    {
+        return Err("The MI program name is invalid.".into());
+    }
+    let config = connection::loaded_config(&state)?;
+    let url = connection::mi_url(
+        &config,
+        "MRS001MI",
+        "LstTransactions",
+        &[("maxrecs", "1000")],
+        &[("MINM", &program)],
+    )?;
+    let value = connection::ion_get_json(&state, url).await?;
+    let failed = value
+        .get("nrOfFailedTransactions")
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
+    if failed > 0 || value.get("wasTerminated").and_then(Value::as_bool) == Some(true) {
+        return Err(format!(
+            "M3 returned a failed transaction list for {program}."
+        ));
+    }
+    let records = value
+        .get("results")
+        .and_then(Value::as_array)
+        .and_then(|results| results.first())
+        .and_then(|result| result.get("records"))
+        .and_then(Value::as_array)
+        .ok_or_else(|| format!("M3 returned no transaction records for {program}."))?;
+    let mut seen = BTreeSet::new();
+    let mut transactions = Vec::new();
+    for record in records {
+        let Some(name) = ["TRNM", "TRN", "transactionName", "transaction_name"]
+            .iter()
+            .find_map(|key| record.get(*key).and_then(Value::as_str))
+            .filter(|name| !name.is_empty())
+        else {
+            continue;
+        };
+        if !seen.insert(name.to_owned()) {
+            continue;
+        }
+        transactions.push(ProgramTransactionSummary {
+            transaction_name: name.to_owned(),
+            description: ["TRDS", "TX40", "TX15", "description"]
+                .iter()
+                .find_map(|key| record.get(*key).and_then(Value::as_str))
+                .map(str::to_owned),
+        });
+    }
+    Ok(transactions)
+}
 const RICH_COLUMNS: &str = "FLNM,TYPE,LENG,FLDS,MAND,FLDP,LNTH,FILE,FRPO,TOPO";
 const BASIC_COLUMNS: &str = "FLNM,TYPE,LENG,FLDS";
 
@@ -406,7 +557,10 @@ fn current_snapshot(
     Ok(Some(snapshot))
 }
 
-fn apply_snapshot(contract: &mut TargetContract, snapshot: &MetadataSnapshot) -> Vec<MetadataDrift> {
+fn apply_snapshot(
+    contract: &mut TargetContract,
+    snapshot: &MetadataSnapshot,
+) -> Vec<MetadataDrift> {
     let template: BTreeMap<String, TargetField> = contract
         .fields
         .iter()
@@ -501,7 +655,9 @@ fn apply_snapshot(contract: &mut TargetContract, snapshot: &MetadataSnapshot) ->
         fields.push(TargetField {
             name: field.name.clone(),
             desc: if field.description.trim().is_empty() {
-                template_field.map(|field| field.desc.clone()).unwrap_or_default()
+                template_field
+                    .map(|field| field.desc.clone())
+                    .unwrap_or_default()
             } else {
                 field.description.clone()
             },
@@ -579,10 +735,7 @@ pub(crate) fn apply_live_metadata(
         tenant: binding.tenant.clone(),
         company: binding.company.clone(),
         division: division.map(str::to_owned),
-        language: binding
-            .language
-            .clone()
-            .unwrap_or_else(|| "GB".into()),
+        language: binding.language.clone().unwrap_or_else(|| "GB".into()),
         program: program.to_owned(),
         transaction: transaction.to_owned(),
         trtp: "I".into(),
@@ -727,15 +880,13 @@ async fn fetch_fields(
         ("TRNM", scope.transaction.as_str()),
         ("TRTP", scope.trtp.as_str()),
     ];
-    let url = connection::mi_url(
-        &config,
-        "MRS001MI",
-        "LstAdtFieldInf",
-        &path_params,
-        &query,
-    )?;
+    let url = connection::mi_url(&config, "MRS001MI", "LstAdtFieldInf", &path_params, &query)?;
     let value = connection::ion_get_json(state, url).await?;
-    let quality = if columns == RICH_COLUMNS { "full" } else { "basic" };
+    let quality = if columns == RICH_COLUMNS {
+        "full"
+    } else {
+        "basic"
+    };
     parse_fields(&value, quality)
 }
 
@@ -748,9 +899,19 @@ async fn fetch_snapshot(
         Ok(fields) => fields,
         Err(error) => {
             let lowered = error.to_lowercase();
-            let can_retry = ["returncol", "unknown field", "invalid field", "fldp", "mand", "lnth", "frpo", "topo", "file"]
-                .iter()
-                .any(|needle| lowered.contains(needle));
+            let can_retry = [
+                "returncol",
+                "unknown field",
+                "invalid field",
+                "fldp",
+                "mand",
+                "lnth",
+                "frpo",
+                "topo",
+                "file",
+            ]
+            .iter()
+            .any(|needle| lowered.contains(needle));
             if !can_retry {
                 return Err(error);
             }
@@ -782,12 +943,8 @@ pub fn metadata_status(
     let Some(project) = guard.as_ref() else {
         return Ok(MetadataStatus {
             binding: None,
-            connection_host: connection_state
-                .summary()
-                .map(|summary| summary.host),
-            connection_tenant: connection_state
-                .summary()
-                .map(|summary| summary.tenant),
+            connection_host: connection_state.summary().map(|summary| summary.host),
+            connection_tenant: connection_state.summary().map(|summary| summary.tenant),
             scope_matches: false,
             targets: Vec::new(),
             message: "Open a project to see metadata snapshots.".into(),
@@ -955,10 +1112,7 @@ pub async fn metadata_refresh(
             tenant: binding.tenant.clone(),
             company: binding.company.clone(),
             division: run.division.clone(),
-            language: binding
-                .language
-                .clone()
-                .unwrap_or_else(|| "GB".into()),
+            language: binding.language.clone().unwrap_or_else(|| "GB".into()),
             program: contract.mi_program.clone(),
             transaction: contract.transaction.clone(),
             trtp: "I".into(),
@@ -1051,11 +1205,7 @@ fn count_files(directory: &Path) -> usize {
         .flatten()
         .map(|entry| {
             let path = entry.path();
-            if path.is_dir() {
-                count_files(&path)
-            } else {
-                1
-            }
+            if path.is_dir() { count_files(&path) } else { 1 }
         })
         .sum()
 }
@@ -1145,9 +1295,7 @@ mod tests {
             .expect("read")
             .expect("snapshot");
         assert_eq!(loaded.content_hash, snapshot.content_hash);
-        assert!(current_snapshot(&root, &second)
-            .expect("missing")
-            .is_none());
+        assert!(current_snapshot(&root, &second).expect("missing").is_none());
 
         let (_, created_again) = save_snapshot(
             &root,
@@ -1164,10 +1312,10 @@ mod tests {
     fn changing_one_live_field_changes_the_snapshot_id() {
         let root = root();
         let scope = scope("TENANT_A", "001", Some("001"));
-        let (first, _) = save_snapshot(&root, &scope, "full", vec![field("ITNO", true, 15)])
-            .expect("first");
-        let (second, _) = save_snapshot(&root, &scope, "full", vec![field("ITNO", true, 20)])
-            .expect("second");
+        let (first, _) =
+            save_snapshot(&root, &scope, "full", vec![field("ITNO", true, 15)]).expect("first");
+        let (second, _) =
+            save_snapshot(&root, &scope, "full", vec![field("ITNO", true, 20)]).expect("second");
         assert_ne!(first.content_hash, second.content_hash);
         let loaded = current_snapshot(&root, &scope)
             .expect("read")
@@ -1242,15 +1390,21 @@ mod tests {
         assert!(contract.field("CONO").is_some());
         assert!(contract.field("DIVI").is_some());
         assert!(contract.field("OLD").is_none());
-        assert!(drift
-            .iter()
-            .any(|drift| drift.kind == "length_changed" && drift.field == "ITNO"));
-        assert!(drift
-            .iter()
-            .any(|drift| drift.kind == "missing_in_live" && drift.field == "OLD"));
-        assert!(drift
-            .iter()
-            .any(|drift| drift.kind == "added_by_live" && drift.field == "NEWF"));
+        assert!(
+            drift
+                .iter()
+                .any(|drift| drift.kind == "length_changed" && drift.field == "ITNO")
+        );
+        assert!(
+            drift
+                .iter()
+                .any(|drift| drift.kind == "missing_in_live" && drift.field == "OLD")
+        );
+        assert!(
+            drift
+                .iter()
+                .any(|drift| drift.kind == "added_by_live" && drift.field == "NEWF")
+        );
         assert!(!contract.defaults.contains_key("OLD"));
     }
 

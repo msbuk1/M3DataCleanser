@@ -87,10 +87,12 @@ pub(crate) fn load_targets_from_dir(directory: &Path) -> Result<Vec<TargetSummar
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_owned();
-        let order = value
-            .get("order")
-            .and_then(Value::as_u64)
-            .unwrap_or(999) as u32;
+        let order = value.get("order").and_then(Value::as_u64).unwrap_or(999) as u32;
+        let label = value
+            .get("label")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .unwrap_or_else(|| friendly_label(&id));
         let fields = value.get("fields").and_then(Value::as_array);
         let field_count = fields
             .map(|fields| fields.len())
@@ -105,14 +107,19 @@ pub(crate) fn load_targets_from_dir(directory: &Path) -> Result<Vec<TargetSummar
             .map(|fields| {
                 fields
                     .iter()
-                    .filter(|field| field.get("required").and_then(Value::as_bool).unwrap_or(false))
+                    .filter(|field| {
+                        field
+                            .get("required")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false)
+                    })
                     .count()
             })
             .unwrap_or(0);
 
         targets.push(TargetSummary {
             id: id.clone(),
-            label: friendly_label(&id),
+            label,
             order,
             entity,
             mi_program,
@@ -156,9 +163,9 @@ mod tests {
     }
 
     #[test]
-    fn loads_the_six_targets_in_declared_order() {
+    fn loads_the_eight_targets_in_declared_order() {
         let targets = load_targets_from_dir(&catalogue_dir()).expect("load targets");
-        assert_eq!(targets.len(), 6);
+        assert_eq!(targets.len(), 8);
         let ids: Vec<&str> = targets.iter().map(|target| target.id.as_str()).collect();
         assert_eq!(
             ids,
@@ -168,10 +175,17 @@ mod tests {
                 "MMS200_Whs",
                 "CRS610",
                 "CRS620",
-                "PDS001_Header"
+                "PDS001_Header",
+                "CRS610_Address",
+                "CRS620_Address"
             ]
         );
         assert_eq!(targets[0].label, "MMS200 · Item Basic");
+        assert_eq!(targets[6].label, "CRS610 · Customer Address");
+        assert_eq!(targets[6].mi_program, "CRS610MI");
+        assert_eq!(targets[6].transaction, "AddAddress");
+        assert_eq!(targets[7].label, "CRS620 · Supplier Address");
+        assert_eq!(targets[7].transaction, "AddAddress");
         assert_eq!(targets[0].order, 1);
         assert_eq!(targets[0].mi_program, "MMS200MI");
         assert_eq!(targets[0].transaction, "AddItmBasic");

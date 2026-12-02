@@ -115,7 +115,11 @@ pub fn validate_policy(policy: &CustomerIdentityPolicy) -> Result<CustomerIdenti
             .map(|value| value.trim().to_uppercase())
             .filter(|value| !value.is_empty()),
         sequence_start: Some(start),
-        sequence_prefix: if prefix.is_empty() { None } else { Some(prefix) },
+        sequence_prefix: if prefix.is_empty() {
+            None
+        } else {
+            Some(prefix)
+        },
     })
 }
 
@@ -226,7 +230,9 @@ mod tests {
             vec!["C000000100", "C000000102"]
         );
         assert!(sequence_path(&project).is_file());
-        project.set_customer_identity(Some(policy)).expect("save policy");
+        project
+            .set_customer_identity(Some(policy))
+            .expect("save policy");
         fs::remove_dir_all(folder).expect("clean");
     }
 
@@ -242,9 +248,11 @@ mod tests {
             vec!["LEGACY0001"]
         );
         let explicit = CustomerIdentityPolicy::default();
-        assert!(generate_cuno(&project, &explicit, &["LEGACY0001".into()])
-            .expect("explicit")
-            .is_empty());
+        assert!(
+            generate_cuno(&project, &explicit, &["LEGACY0001".into()])
+                .expect("explicit")
+                .is_empty()
+        );
         fs::remove_dir_all(folder).expect("clean");
     }
 

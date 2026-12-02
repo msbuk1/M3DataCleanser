@@ -5,6 +5,8 @@
   import { onMount } from "svelte";
 
   import type {
+    ConversionRebuildSummary,
+    ConversionTable,
     IonConnectionStatus,
     IonConnectionSummary,
     MetadataRefreshResult,
@@ -33,10 +35,31 @@
   let loadedProjectId = $state("");
   let ssoPending = $state(false);
   let ssoError = $state("");
+  let conversionTables = $state<ConversionTable[]>([]);
+  let conversionBusy = $state(false);
+  let conversionSummary = $state<ConversionRebuildSummary | null>(null);
+  let conversionError = $state("");
 
   let binding = $derived(project?.manifest.tenant ?? null);
   let targets = $derived(metadata?.targets ?? []);
   let canRefresh = $derived(Boolean(binding && connection?.loaded && metadata?.scope_matches));
+  let m3Tables = $derived(
+    conversionTables.filter(
+      (table) =>
+        table.scope === "project" &&
+        (table.source_kind === "m3" ||
+          Boolean(table.stco) ||
+          table.id.startsWith("custom-m3-")),
+    ),
+  );
+  let canRebuildTables = $derived(
+    Boolean(
+      binding &&
+        connection?.connected &&
+        metadata?.scope_matches &&
+        m3Tables.length > 0,
+    ),
+  );
 
   onMount(() => {
     let unlisten: UnlistenFn[] = [];
@@ -70,6 +93,7 @@
         language = project?.manifest.tenant?.language ?? language;
         division = project?.manifest.target_runs[0]?.division ?? division;
         void refreshMetadataStatus();
+        void refreshConversionTables();
       }
     }
   });
@@ -95,6 +119,44 @@
       metadata = await invoke<MetadataStatus>("metadata_status");
     } catch (reason) {
       onerror(String(reason));
+    }
+  }
+
+  async function refreshConversionTables() {
+    if (!project) {
+      conversionTables = [];
+      return;
+    }
+    try {
+      conversionTables = await invoke<ConversionTable[]>("conversion_list");
+      conversionError = "";
+    } catch (reason) {
+      conversionError = String(reason);
+    }
+  }
+
+  async function rebuildConversionTables() {
+    if (!canRebuildTables) return;
+    conversionBusy = true;
+    conversionError = "";
+    conversionSummary = null;
+    try {
+      conversionSummary = await invoke<ConversionRebuildSummary>(
+        "conversion_rebuild_all_m3",
+      );
+      await refreshConversionTables();
+      const parts = [`${conversionSummary.rebuilt} rebuilt`];
+      if (conversionSummary.skipped > 0) {
+        parts.push(`${conversionSummary.skipped} skipped`);
+      }
+      if (conversionSummary.errors.length > 0) {
+        parts.push(`${conversionSummary.errors.length} failed`);
+      }
+      onnotice(`M3 conversion tables: ${parts.join(", ")}.`);
+    } catch (reason) {
+      conversionError = String(reason);
+    } finally {
+      conversionBusy = false;
     }
   }
 
@@ -456,7 +518,7 @@
           {binding ? "Update binding" : "Bind project"}
         </button>
       </div>
-      <p class="hint">Changing the binding clears validation output and cached migration checks. Source files, plans, and mappings stay.</p>
+      <p class="hint">Changing the binding clears validation output and cached migration checks. Source files, plans, and mappings stay. Rebuild M3 conversion tables after a rebind.</p>
     {/if}
   </article>
 
@@ -531,13 +593,73 @@
   <article class="card">
     <header>
       <div>
+        <p class="eyebrow">CONVERSION TABLES</p>
+        <h2>M3 code snapshots</h2>
+        <p>Project tables built from CSYTAB. Rebuild them after switching tenant or company, or when the M3 code list changes.</p>
+      </div>
+      <span class="badge" class:ok={m3Tables.length > 0} class:warn={Boolean(binding) && m3Tables.length === 0}>
+        {m3Tables.length} table{m3Tables.length === 1 ? "" : "s"}
+      </span>
+    </header>
+
+    {#if m3Tables.length > 0}
+      <div class="target-list">
+        {#each m3Tables as table}
+          <div class="target-row">
+            <div class="target-copy">
+              <strong>{table.name}</strong>
+              <small>STCO {table.stco ?? "—"} · {table.mappings.length} values · {table.domain ?? "unscoped"}</small>
+            </div>
+            <div class="target-meta">
+              <span class="source" class:live={table.source_kind === "m3"}>
+                {table.source_kind === "m3" ? "M3 snapshot" : "legacy snapshot"}
+              </span>
+            </div>
+          </div>
+        {/each}
+      </div>
+    {:else}
+      <p class="muted">
+        {binding
+          ? "No M3-synced conversion tables in this project. Create one from Plan → Tables → Sync from M3."
+          : "Bind the project and connect before rebuilding conversion tables."}
+      </p>
+    {/if}
+
+    <div class="actions">
+      <button class="primary" onclick={rebuildConversionTables} disabled={conversionBusy || !canRebuildTables}>
+        {conversionBusy ? "Rebuilding." : "Rebuild M3 tables"}
+      </button>
+    </div>
+
+    {#if conversionError}
+      <p class="row-error">{conversionError}</p>
+    {/if}
+    {#if conversionSummary}
+      <p class="muted">
+        Rebuilt {conversionSummary.rebuilt}; skipped {conversionSummary.skipped}; failed {conversionSummary.errors.length}.
+      </p>
+      {#if conversionSummary.errors.length > 0}
+        <ul class="rebuild-errors">
+          {#each conversionSummary.errors as error}
+            <li>{error}</li>
+          {/each}
+        </ul>
+      {/if}
+    {/if}
+    <p class="hint">Rebuild is read-only (CRS175MI/LstGeneralCode). To change one table's STCO, use Plan → Tables → Rebuild from M3.</p>
+  </article>
+
+  <article class="card">
+    <header>
+      <div>
         <p class="eyebrow">DIAGNOSTICS</p>
         <h2>Support and privacy</h2>
         <p>Logs stay metadata-only. Secrets, tokens, request bodies, source rows, and generated file contents are never logged.</p>
       </div>
-      <span class="badge">Slice 10</span>
+      <span class="badge">Planned</span>
     </header>
-    <p class="muted">A redacted, opt-in support bundle and rotating diagnostics land in Slice 10.</p>
+    <p class="muted">A redacted, opt-in support bundle and rotating diagnostics are planned before release.</p>
   </article>
 </div>
 
@@ -545,8 +667,10 @@
   .settings-panel {
     display: grid;
     gap: 14px;
+    min-width: 0;
   }
   .card {
+    min-width: 0;
     padding: 18px;
     border: 1px solid #dce4ef;
     border-radius: 12px;
@@ -562,7 +686,7 @@
   .eyebrow {
     margin: 0 0 4px;
     color: #64748b;
-    font-size: 8px;
+    font-size: 12px;
     font-weight: 800;
     letter-spacing: 0.12em;
   }
@@ -575,7 +699,7 @@
     max-width: 760px;
     margin: 0;
     color: #64748b;
-    font-size: 10px;
+    font-size: 12px;
     line-height: 1.5;
   }
   .badge {
@@ -585,7 +709,7 @@
     border-radius: 999px;
     color: #64748b;
     background: #f8fafc;
-    font-size: 8px;
+    font-size: 12px;
     font-weight: 800;
     letter-spacing: 0.06em;
     text-transform: uppercase;
@@ -607,7 +731,7 @@
   }
   .facts {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
     gap: 8px;
     margin: 0 0 12px;
   }
@@ -620,7 +744,7 @@
   }
   dt {
     color: #64748b;
-    font-size: 8px;
+    font-size: 12px;
     font-weight: 800;
     letter-spacing: 0.06em;
     text-transform: uppercase;
@@ -628,8 +752,9 @@
   dd {
     margin: 3px 0 0;
     color: #172033;
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 700;
+    overflow-wrap: anywhere;
   }
   dd.ellipsis {
     overflow: hidden;
@@ -639,7 +764,7 @@
   code {
     color: #3730a3;
     font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-    font-size: 9px;
+    font-size: 12px;
   }
   .connect-grid {
     display: grid;
@@ -647,13 +772,16 @@
     gap: 10px;
     margin-bottom: 10px;
   }
+  input {
+    box-sizing: border-box;
+  }
   label {
     display: grid;
     gap: 4px;
   }
   label span {
     color: #64748b;
-    font-size: 8px;
+    font-size: 12px;
     font-weight: 800;
     letter-spacing: 0.06em;
     text-transform: uppercase;
@@ -665,7 +793,7 @@
     border-radius: 7px;
     color: #172033;
     background: #ffffff;
-    font-size: 11px;
+    font-size: 12px;
   }
   .check {
     display: flex;
@@ -673,7 +801,7 @@
     gap: 7px;
     margin-bottom: 10px;
     color: #475569;
-    font-size: 10px;
+    font-size: 12px;
   }
   .check span {
     color: inherit;
@@ -691,7 +819,7 @@
   button {
     padding: 7px 10px;
     border-radius: 7px;
-    font-size: 9px;
+    font-size: 12px;
     font-weight: 800;
     cursor: pointer;
   }
@@ -721,7 +849,7 @@
   .muted {
     margin: 8px 0 0;
     color: #64748b;
-    font-size: 9px;
+    font-size: 12px;
     line-height: 1.5;
   }
   .target-list {
@@ -746,23 +874,29 @@
   }
   .target-copy strong {
     color: #172033;
-    font-size: 10px;
+    font-size: 12px;
   }
   .target-copy small {
     color: #64748b;
-    font-size: 8px;
+    font-size: 12px;
   }
   .row-error {
     color: #b91c1c;
-    font-size: 8px;
+    font-size: 12px;
     white-space: pre-wrap;
+  }
+  .rebuild-errors {
+    margin: 8px 0 0;
+    padding-left: 18px;
+    color: #b91c1c;
+    font-size: 12px;
   }
   .target-meta {
     display: grid;
     justify-items: end;
     gap: 2px;
     color: #64748b;
-    font-size: 8px;
+    font-size: 12px;
   }
   .source {
     padding: 2px 6px;
@@ -784,7 +918,7 @@
   .history {
     margin-top: 10px;
     color: #475569;
-    font-size: 9px;
+    font-size: 12px;
   }
   .history summary {
     cursor: pointer;
@@ -820,7 +954,7 @@
     border-radius: 8px;
     color: #991b1b;
     background: #fef2f2;
-    font-size: 10px;
+    font-size: 12px;
     white-space: pre-wrap;
   }
   @media (max-width: 760px) {

@@ -31,8 +31,8 @@ fn json_value(value: AnyValue) -> serde_json::Value {
 }
 
 pub fn read_page(table_path: &Path, offset: u64, limit: u64) -> Result<TablePage, String> {
-    let file = File::open(table_path)
-        .map_err(|error| format!("Could not open the table: {error}"))?;
+    let file =
+        File::open(table_path).map_err(|error| format!("Could not open the table: {error}"))?;
     let mut reader = ParquetReader::new(file);
     let total_rows = reader
         .num_rows()
@@ -54,7 +54,12 @@ pub fn read_page(table_path: &Path, offset: u64, limit: u64) -> Result<TablePage
     for row in 0..frame.height() {
         let mut values = Vec::with_capacity(columns.len());
         for column in frame.columns() {
-            values.push(column.get(row).map(json_value).unwrap_or(serde_json::Value::Null));
+            values.push(
+                column
+                    .get(row)
+                    .map(json_value)
+                    .unwrap_or(serde_json::Value::Null),
+            );
         }
         rows.push(values);
     }
@@ -76,7 +81,9 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("m3-page-10k-test-{}", Uuid::new_v4()));
         fs::create_dir_all(&folder).expect("temp folder");
         let path = folder.join("table.parquet");
-        let rows = (0..10_000).map(|index| format!("IT{index:06}")).collect::<Vec<_>>();
+        let rows = (0..10_000)
+            .map(|index| format!("IT{index:06}"))
+            .collect::<Vec<_>>();
         let mut frame = DataFrame::new(
             10_000,
             vec![
@@ -95,7 +102,10 @@ mod tests {
         assert_eq!(page.total_rows, 10_000);
         assert_eq!(page.rows.len(), 50);
         assert_eq!(page.rows[0][0], serde_json::Value::from(9_950));
-        assert_eq!(page.rows[49][1], serde_json::Value::String("IT009999".into()));
+        assert_eq!(
+            page.rows[49][1],
+            serde_json::Value::String("IT009999".into())
+        );
         let _ = fs::remove_dir_all(folder);
     }
 

@@ -167,7 +167,12 @@ fn valid_identifier(value: &str) -> bool {
 fn read_transaction(kind: &str, transaction: &str) -> bool {
     match kind {
         "Get" => transaction == "Get" || transaction.starts_with("Get"),
-        "Lst" => transaction == "Lst" || transaction.starts_with("Lst") || transaction == "Select",
+        "Lst" => {
+            transaction == "Lst"
+                || transaction.starts_with("Lst")
+                || transaction == "List"
+                || transaction == "Select"
+        }
         _ => false,
     }
 }
@@ -212,9 +217,9 @@ fn normalize_read(
 ) -> Result<ReadDefinition, String> {
     let id = raw.id.trim().to_lowercase();
     if id.is_empty()
-        || !id
-            .chars()
-            .all(|character| character.is_ascii_lowercase() || character.is_ascii_digit() || character == '-')
+        || !id.chars().all(|character| {
+            character.is_ascii_lowercase() || character.is_ascii_digit() || character == '-'
+        })
         || id.starts_with('-')
         || id.ends_with('-')
     {
@@ -285,12 +290,16 @@ fn normalize_read(
         }
         for key in &keys {
             if !outputs.contains(key) {
-                return Err(format!("Read {id} must include its key {key} in the output."));
+                return Err(format!(
+                    "Read {id} must include its key {key} in the output."
+                ));
             }
         }
     } else {
         if !keys.is_empty() {
-            return Err(format!("Read {id} is a Lst read, so it must use filters, not keys."));
+            return Err(format!(
+                "Read {id} is a Lst read, so it must use filters, not keys."
+            ));
         }
         if filters.is_empty() {
             return Err(format!("Read {id} must declare at least one filter."));
@@ -329,9 +338,7 @@ fn normalize_read(
         .trim()
         .to_lowercase();
     if !matches!(status.as_str(), "standard" | "provisional") {
-        return Err(format!(
-            "Read {id} status must be standard or provisional."
-        ));
+        return Err(format!("Read {id} status must be standard or provisional."));
     }
 
     Ok(ReadDefinition {
@@ -351,10 +358,7 @@ fn normalize_read(
     })
 }
 
-fn parse_reads(
-    contract: &TargetContract,
-    data: &Value,
-) -> Result<Vec<ReadDefinition>, String> {
+fn parse_reads(contract: &TargetContract, data: &Value) -> Result<Vec<ReadDefinition>, String> {
     let Some(array) = data.get("reads").and_then(Value::as_array) else {
         return Ok(Vec::new());
     };
@@ -367,8 +371,12 @@ fn parse_reads(
     let mut ids = BTreeSet::new();
     let mut reads = Vec::new();
     for value in array {
-        let raw: RawReadDeclaration = serde_json::from_value(value.clone())
-            .map_err(|error| format!("Target {} has an invalid read declaration: {error}", contract.id))?;
+        let raw: RawReadDeclaration = serde_json::from_value(value.clone()).map_err(|error| {
+            format!(
+                "Target {} has an invalid read declaration: {error}",
+                contract.id
+            )
+        })?;
         let read = normalize_read(contract, raw)?;
         if !ids.insert(read.id.clone()) {
             return Err(format!("Target {} repeats read {}.", contract.id, read.id));
@@ -515,16 +523,16 @@ fn resolve_context(
             authenticated_as: connection.user_id.clone(),
         });
     }
-    let company = normalized_code(connection.company.as_deref(), "company")?
-        .ok_or_else(|| {
-            "The connection has no company context. Sign in with a company or bind the project first."
-                .to_string()
-        })?;
+    let company = normalized_code(connection.company.as_deref(), "company")?.ok_or_else(|| {
+        "The connection has no company context. Sign in with a company or bind the project first."
+            .to_string()
+    })?;
     Ok(ReadContext {
         host: connection.host.clone(),
         tenant: connection.tenant.clone(),
         company,
-        division: requested_division.or(normalized_code(connection.division.as_deref(), "division")?),
+        division: requested_division
+            .or(normalized_code(connection.division.as_deref(), "division")?),
         language: connection.language.clone(),
         scope: "connection".into(),
         authenticated_as: connection.user_id.clone(),
@@ -603,9 +611,7 @@ fn validate_request(
     let page_size = if read.kind == "Get" {
         1
     } else {
-        page_size
-            .unwrap_or(read.page_size)
-            .clamp(1, MAX_PAGE_SIZE)
+        page_size.unwrap_or(read.page_size).clamp(1, MAX_PAGE_SIZE)
     };
     Ok(ValidatedRequest {
         values: clean,
@@ -625,10 +631,8 @@ fn build_url(
     } else {
         (request.page_size + 1).to_string()
     };
-    let mut path_params: Vec<(&str, String)> = vec![
-        ("maxrecs", maxrecs),
-        ("returncols", read.outputs.join(",")),
-    ];
+    let mut path_params: Vec<(&str, String)> =
+        vec![("maxrecs", maxrecs), ("returncols", read.outputs.join(","))];
     if read.context.iter().any(|field| field == "CONO") {
         path_params.push(("cono", context.company.clone()));
     }
@@ -926,6 +930,15 @@ mod tests {
     }
 
     #[test]
+    fn accepts_the_m3_list_transaction_names() {
+        assert!(read_transaction("Lst", "List"));
+        assert!(read_transaction("Lst", "LstItmByItm"));
+        assert!(read_transaction("Lst", "LstByNumber"));
+        assert!(!read_transaction("Lst", "Add"));
+        assert!(!read_transaction("Get", "List"));
+    }
+
+    #[test]
     fn every_curated_target_declares_a_read() {
         for target_id in [
             "MMS200_Basic",
@@ -985,7 +998,7 @@ mod tests {
                 "PDS001_Header",
                 "product-structure-head",
                 include_str!("../../tests/fixtures/reads/pds001_get.json"),
-                &[("FACI", "AAA"), ("PRNO", "A001")],
+                &[("FACI", "AAA"), ("PRNO", "A001"), ("STRT", "1")],
             ),
         ];
         for (target_id, read_id, fixture, values) in cases {
@@ -998,8 +1011,8 @@ mod tests {
                 .collect();
             let request = validate_request(&contract, read, &values, None, None, None)
                 .unwrap_or_else(|error| panic!("{target_id}: {error}"));
-            let response: Value =
-                serde_json::from_str(fixture).unwrap_or_else(|error| panic!("{target_id}: {error}"));
+            let response: Value = serde_json::from_str(fixture)
+                .unwrap_or_else(|error| panic!("{target_id}: {error}"));
             let page = parse_page(&contract, read, &context(), &request, &response)
                 .unwrap_or_else(|error| panic!("{target_id}: {error}"));
             assert_eq!(page.row_count, 1, "{target_id}");
@@ -1013,8 +1026,8 @@ mod tests {
 
     #[test]
     fn rejects_a_target_identifier_outside_the_catalogue() {
-        let error = read_catalogue_from_dir(&catalogue_dir(), "../CRS610")
-            .expect_err("path traversal");
+        let error =
+            read_catalogue_from_dir(&catalogue_dir(), "../CRS610").expect_err("path traversal");
         assert!(error.contains("target identifier is invalid"));
     }
 
@@ -1123,13 +1136,17 @@ mod tests {
         let (_, reads) = crs610();
         let read = definition(&reads, "customer-by-number");
         let url = build_url(&context(), read, &request(&[("CUNO", "1001")])).expect("url");
-        assert!(url
-            .path()
-            .contains("/TENANT_DEV/M3/m3api-rest/v2/execute/CRS610MI/GetBasicData"));
+        assert!(
+            url.path()
+                .contains("/TENANT_DEV/M3/m3api-rest/v2/execute/CRS610MI/GetBasicData")
+        );
         assert!(url.path().contains(";cono=750"));
         assert!(url.path().contains(";divi=AAA"));
         assert!(url.path().contains(";maxrecs=1"));
-        assert!(url.path().contains(";returncols=CUNO,CUNM,CUA1,TOWN,PONO,CSCD,CUTP,STAT"));
+        assert!(
+            url.path()
+                .contains(";returncols=CUNO,CUNM,CUA1,TOWN,PONO,CSCD,CUTP,STAT")
+        );
         let query: BTreeMap<String, String> = url.query_pairs().into_owned().collect();
         assert_eq!(query.get("CUNO").map(String::as_str), Some("1001"));
         assert_eq!(query.get("_rid").map(String::len), Some(36));
@@ -1222,14 +1239,22 @@ mod tests {
     fn parses_a_get_result_and_drops_undeclared_columns() {
         let (contract, reads) = crs610();
         let read = definition(&reads, "customer-by-number");
-        let response: Value = serde_json::from_str(include_str!(
-            "../../tests/fixtures/reads/crs610_get.json"
-        ))
-        .expect("fixture");
-        let page = parse_page(&contract, read, &context(), &request(&[("CUNO", "1001")]), &response)
-            .expect("page");
+        let response: Value =
+            serde_json::from_str(include_str!("../../tests/fixtures/reads/crs610_get.json"))
+                .expect("fixture");
+        let page = parse_page(
+            &contract,
+            read,
+            &context(),
+            &request(&[("CUNO", "1001")]),
+            &response,
+        )
+        .expect("page");
         assert_eq!(page.row_count, 1);
-        assert_eq!(page.rows[0].get("CUNM").map(String::as_str), Some("Nordic Test Customer"));
+        assert_eq!(
+            page.rows[0].get("CUNM").map(String::as_str),
+            Some("Nordic Test Customer")
+        );
         assert!(!page.rows[0].contains_key("SECRET"));
         assert!(!page.has_more);
         assert_eq!(page.company, "750");
@@ -1259,8 +1284,14 @@ mod tests {
             "../../tests/fixtures/reads/crs610_not_found.json"
         ))
         .expect("fixture");
-        let page = parse_page(&contract, read, &context(), &request(&[("CUNO", "9999")]), &response)
-            .expect("empty page");
+        let page = parse_page(
+            &contract,
+            read,
+            &context(),
+            &request(&[("CUNO", "9999")]),
+            &response,
+        )
+        .expect("empty page");
         assert_eq!(page.row_count, 0);
         assert!(page.rows.is_empty());
         assert!(!page.has_more);
@@ -1303,6 +1334,26 @@ mod tests {
         assert_eq!(page.row_count, 2);
         assert_eq!(page.rows[0].get("CUNO").map(String::as_str), Some("1003"));
         assert_eq!(page.rows[1].get("CUNO").map(String::as_str), Some("1004"));
+    }
+
+    #[test]
+    fn pds001_get_requires_the_structure_type() {
+        let (contract, reads) = read_catalogue_from_dir(&catalogue_dir(), "PDS001_Header")
+            .expect("product structure reads");
+        let get = definition(&reads, "product-structure-head");
+        let error = validate_request(
+            &contract,
+            get,
+            &BTreeMap::from([
+                ("FACI".to_owned(), "A01".to_owned()),
+                ("PRNO".to_owned(), "A001".to_owned()),
+            ]),
+            None,
+            None,
+            None,
+        )
+        .expect_err("missing structure type");
+        assert!(error.contains("STRT") || error.contains("Product structure type"));
     }
 
     #[test]

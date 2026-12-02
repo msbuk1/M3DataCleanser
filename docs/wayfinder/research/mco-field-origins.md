@@ -88,6 +88,11 @@ The supplier extract does **not** define an email or a general description field
 
 ## Open questions for issue #13
 
+- **Confirmed source:** `CRS175MI/LstGeneralCode` reads CSYTAB by the `STCO`
+  constant (for example `CSCD` countries, `TEPY` payment terms); return fields
+  are `STKY` (key) and `TX15`/`TX40` (name/description). Live on
+  `ICSGDENA002_DEV` company 750: TEPY 14, CSCD 278, UNIT 49, CUCD 209. `STCO`
+  is a query parameter and `STKY` is an exact filter, not a page cursor.
 - Confirm the actual `CSYTAB` `STCO` values for currencies, customer groups, supplier groups, and language on the target tenant.
 - Confirm whether payment terms resolve from `CQLICP` alone or from a `CSYTAB 075` header plus `CQLICP` detail.
 - Confirm which reference tables are readable through ION API/MI and which require a table-read endpoint.

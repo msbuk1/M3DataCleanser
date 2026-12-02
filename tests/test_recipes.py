@@ -298,21 +298,30 @@ def test_trace_captures_raw_and_each_applied_step_and_survives_dedupe():
     assert [stage["label"] for stage in result["trace_stages"]] == [
         "Raw",
         "Trim item",
-        "Map country",
         "Drop duplicate items",
     ]
     assert trace["src_row"].tolist() == [10, 11, 12]
     assert trace["stage_0"].tolist() == [" a ", "a", "B"]
     assert trace["stage_1"].tolist() == ["a", "a", "B"]
-    assert trace["stage_2"].tolist() == ["a", "a", "B"]
-    assert trace["stage_3"].tolist() == ["a", "", "B"]
-    assert trace["stage_3"].tolist() == [
+    assert trace["stage_2"].tolist() == ["a", "", "B"]
+    assert trace["stage_2"].tolist() == [
         result["frame"].set_index("src_row").loc[10, "ITNO"],
         "",
         result["frame"].set_index("src_row").loc[12, "ITNO"],
     ]
-    assert [stage["changed"] for stage in result["trace_stages"]] == [0, 1, 0, 0]
-    assert [stage["removed"] for stage in result["trace_stages"]] == [0, 0, 0, 1]
+    assert [stage["changed"] for stage in result["trace_stages"]] == [0, 1, 0]
+    assert [stage["removed"] for stage in result["trace_stages"]] == [0, 0, 1]
+
+    code_result = run_plan(frame, plan, tables=tables(), trace_column="CODE")
+    code_trace = code_result["trace"]
+    assert [stage["label"] for stage in code_result["trace_stages"]] == [
+        "Raw",
+        "Map country",
+        "Drop duplicate items",
+    ]
+    assert code_trace["stage_0"].tolist() == ["USA", "USA", "Sweden"]
+    assert code_trace["stage_1"].tolist() == ["US", "US", "SE"]
+    assert code_trace["stage_2"].tolist() == ["US", "", "SE"]
 
 
 def test_parquet_loaded_frame_keeps_raw_before_values_in_issues(tmp_path):
@@ -383,3 +392,44 @@ def test_bad_steps_are_skipped_instead_of_raising():
     assert result["frame"]["ITNO"].tolist() == ["A", "B"]
     assert result["skipped"] == 4
     assert all(step["status"] == "skipped" for step in result["steps"])
+
+def test_collapse_spaces_without_edge_trim_and_remove_all_spaces():
+    frame = pd.DataFrame(
+        {
+            "src_row": [0],
+            "DESC": ["  Acme   Ltd  "],
+            "CODE": ["A B\tC"],
+        }
+    )
+    plan = {
+        "version": 1,
+        "steps": [
+            {
+                "id": "s1",
+                "op": "trim",
+                "label": "Collapse spaces",
+                "column": "DESC",
+                "params": {"mode": "none", "collapse_inner": True},
+                "enabled": True,
+            },
+            {
+                "id": "s2",
+                "op": "find_replace",
+                "label": "Remove all spaces",
+                "column": "CODE",
+                "params": {
+                    "find": r"\s+",
+                    "replace": "",
+                    "regex": True,
+                    "whole_cell": False,
+                    "case_sensitive": True,
+                },
+                "enabled": True,
+            },
+        ],
+    }
+
+    result = run_plan(frame, plan)
+
+    assert result["frame"].loc[0, "DESC"] == " Acme Ltd "
+    assert result["frame"].loc[0, "CODE"] == "ABC"

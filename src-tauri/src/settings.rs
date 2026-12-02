@@ -74,7 +74,9 @@ pub fn remember(app: &AppHandle, folder: &Path, name: &str) -> Result<(), String
 pub fn recent(app: &AppHandle) -> Result<Vec<RecentProject>, String> {
     let mut recent = read_recent(app)?;
     recent.recent_projects.retain(|entry| {
-        Path::new(&entry.folder).join(crate::project::MANIFEST_FILE).is_file()
+        Path::new(&entry.folder)
+            .join(crate::project::MANIFEST_FILE)
+            .is_file()
     });
     recent.recent_projects.truncate(MAX_RECENT);
     Ok(recent.recent_projects)
@@ -85,16 +87,6 @@ fn now_secs() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_secs())
         .unwrap_or_default()
-}
-
-#[tauri::command]
-pub fn ui_set_zoom(window: tauri::WebviewWindow, scale: f64) -> Result<(), String> {
-    if !(0.75..=2.0).contains(&scale) {
-        return Err("Display size must be between 75% and 200%.".into());
-    }
-    window
-        .set_zoom(scale)
-        .map_err(|error| format!("Could not change the display size: {error}"))
 }
 
 #[tauri::command]

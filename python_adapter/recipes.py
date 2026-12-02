@@ -480,7 +480,13 @@ def run_plan(
         issues.extend(found)
         frame = next_frame
 
-        if trace_column:
+        column_label = str(column).upper() if column else ""
+        trace_relevant = bool(trace_column) and (
+            (op in TABLE_OPS and removed > 0)
+            or (op not in TABLE_OPS and column_label == trace_column.upper())
+        )
+
+        if trace_relevant:
             stage_changed = 0
             stage_removed = 0
             if before_trace is not None:

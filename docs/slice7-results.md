@@ -1,8 +1,9 @@
 # Slice 7 — read-only M3 record lookup
 
-**Status:** locally implemented, packaged, and covered by contract tests. The live
-tenant query is still pending read authorization and confirmation of the
-tenant-specific transaction names. See **Live checklist** below.
+**Status:** locally implemented, packaged, and live-verified for every declared
+read on the six curated targets. The log/artifact scan passed on 2026-12-01; the
+remaining checks are the permission-denial case and the post-EVS100 spot check.
+See **Live verification** and **Live checklist** below.
 
 **Outcome:** a consultant can answer "does this customer/item already exist?"
 before a load, and "is it there?" after EVS100, without leaving the workbench and
@@ -17,7 +18,8 @@ without writing data.
 - `Reference → M3 records` has:
   - a target selector and a declared-read selector;
   - inputs for the declared key (Get) or filter set (Lst);
-  - company/division context from the project binding and target run;
+  - company/division context from the project binding or the connection
+    fallback;
   - paged results, an empty state, and clear permission/timeout errors;
   - a query header with host/tenant, company, division, scope,
     program/transaction, criteria, authenticated identity, timestamp, page, and
@@ -32,27 +34,28 @@ without writing data.
 
 | Target | Read | Kind | Transaction | Status |
 |---|---|---|---|---|
-| `CRS610` | Customer by number | Get | `CRS610MI/GetBasicData` | Standard M3 name |
-| `CRS610` | Customers from number | Lst | `CRS610MI/LstByNumber` | Standard M3 name |
-| `CRS620` | Supplier by number | Get | `CRS620MI/GetBasicData` | Provisional — confirm in MRS002 |
-| `MMS200_Basic` | Item by number | Get | `MMS200MI/GetItmBasic` | Standard M3 name |
-| `MMS200_Basic` | Items from number | Lst | `MMS200MI/LstItmBasic` | Standard M3 name |
-| `MMS200_Fac` | Item facility record | Get | `MMS200MI/GetItmFac` | Standard M3 name |
-| `MMS200_Whs` | Item warehouse record | Get | `MMS200MI/GetItmWhsBasic` | Standard M3 name |
-| `PDS001_Header` | Product structure header | Get | `PDS001MI/Get` | Provisional — confirm in MRS002 |
+| `CRS610` | Customer by number | Get | `CRS610MI/GetBasicData` | Live-verified 2026-11-30 |
+| `CRS610` | Customers from number | Lst | `CRS610MI/LstByNumber` | Live-verified 2026-11-30, paged |
+| `CRS620` | Supplier by number | Get | `CRS620MI/GetBasicData` | Live-verified 2026-11-30 |
+| `MMS200_Basic` | Item by number | Get | `MMS200MI/GetItmBasic` | Live-verified 2026-11-30 |
+| `MMS200_Basic` | Items from number | Lst | `MMS200MI/LstItmByItm` | Live-verified 2026-11-30, paged |
+| `MMS200_Fac` | Item facility record | Get | `MMS200MI/GetItmFac` | Live-verified 2026-11-30 |
+| `MMS200_Whs` | Item warehouse record | Get | `MMS200MI/GetItmWhsBasic` | Live-verified 2026-11-30 |
+| `PDS001_Header` | Product structure header | Get | `PDS001MI/Get` | Live-verified 2026-11-30 (requires `STRT`) |
+| `PDS001_Header` | Product structures from number | Lst | `PDS001MI/List` | Live-verified 2026-11-30 |
 
-"Standard M3 name" means the transaction is part of the normal M3 MI surface.
-It does **not** mean the tenant has granted the signed-in user or integration
-user access. Tenant authorization is checked on every live query. The two
-provisional names must be confirmed in MRS002 before the pilot relies on them.
+All declared reads for the six curated targets have been exercised live on the
+test tenant. Tenant authorization is still checked at run time, and no read
+result is cached.
 
 ## Read contract rules
 
 Each declaration is validated when the catalogue is loaded:
 
 - the program must equal the target's own `mi_program`;
-- the transaction must be a `Get*` or `Lst*` read (or exactly `Get`/`Lst`);
-  `Add`, `Change`, `Delete`, and arbitrary names are rejected;
+- the transaction must be a `Get*`, `Lst*`, or `List` read (or exactly
+  `Get`/`Lst`/`List`); `Add`, `Change`, `Delete`, and arbitrary names are
+  rejected;
 - every key, filter, paging field, and output must exist in the target contract;
 - a Get declares at least one key and no filters/paging;
 - a Lst declares filters and paging fields, but no keys;
@@ -86,7 +89,7 @@ tenant's current data.
 
 ## Verification
 
-- `cargo test`: **134 passed** (20 new lookup tests).
+- `cargo test`: **136 passed** (22 new lookup tests).
 - `python -m pytest`: **128 passed**.
 - `npm run check`: 0 errors, 0 warnings.
 - `npm run build`: passes.
@@ -103,32 +106,130 @@ tenant's current data.
 - The fixtures deliberately include an undeclared `SECRET` column and a repeated
   boundary row; tests assert both are handled.
 
+## Live verification
+
+The live checks ran as `MATBRO25`, company `750`, division `AAA`. The
+CRS610/MMS200 checks used the project binding; the PDS001 Get used the
+connection fallback (no project binding), which the query header showed as
+**Scope connection**. No write call was made.
+
+### `CRS610MI/LstByNumber` — 2026-11-30 20:45:34
+
+| Item | Observed |
+|---|---|
+| Target / read | `CRS610` / Customers from number |
+| Criteria | `CUNO = 1` |
+| Page | 1 |
+| Row count | 50 |
+| Result | First page returned 50 rows |
+
+### `CRS610MI/LstByNumber` — page 2, 2026-11-30 20:52:35
+
+| Item | Observed |
+|---|---|
+| Target / read | `CRS610` / Customers from number |
+| Criteria | `CUNO = 1` |
+| Page | 2 |
+| Row count | 50 |
+| Result | Next page returned the continuation page; operator confirmed pagination |
+
+### `CRS610MI/GetBasicData` and `CRS620MI/GetBasicData`
+
+The operator confirmed both singular Gets return records on the same tenant,
+company, and division. Exact query metadata was not captured for these two
+checks.
+
+### `MMS200MI/GetItmBasic` — 2026-11-30 20:47:47
+
+| Item | Observed |
+|---|---|
+| Target / read | `MMS200_Basic` / Item by number |
+| Criteria | `ITNO = 0-002-162-04` |
+| Page | 1 |
+| Row count | 1 |
+| Result | One row with the declared item fields |
+
+### `MMS200MI/GetItmFac`
+
+The operator confirmed the MMS200 facility read works on the same tenant and
+item. No separate query metadata was captured for this check.
+
+### `MMS200MI/GetItmWhsBasic` — 2026-11-30 20:49:51
+
+| Item | Observed |
+|---|---|
+| Target / read | `MMS200_Whs` / Item warehouse record |
+| Criteria | `FACI = A01`, `WHLO = 001`, `ITNO = 0-002-162-04` |
+| Page | 1 |
+| Row count | 1 |
+| Result | One row with the declared warehouse fields |
+
+### `MMS200MI/LstItmByItm` — 2026-11-30
+
+| Item | Observed |
+|---|---|
+| Target / read | `MMS200_Basic` / Items from number |
+| Criteria | `ITNO = AKJPRD001` |
+| Page | 1 and 2 |
+| Row count | 50 per page |
+| Result | List and continuation page returned; paging works |
+
+The first attempt used `LstItmBasic` and returned HTTP 400. A direct M3 API test
+confirmed the correct transaction is **`LstItmByItm`**; the template now uses it
+and the live list works.
+
+### `PDS001MI/List` — 2026-11-30
+
+| Item | Observed |
+|---|---|
+| Target / read | `PDS001` / Product structures from number |
+| Criteria | Facility-based list |
+| Result | Operator confirmed structure rows are returned |
+
+### `PDS001MI/Get` — 2026-11-30 21:32:40
+
+| Item | Observed |
+|---|---|
+| Target / read | `PDS001` / Product structure header |
+| Criteria | `FACI = A01`, `PRNO = AKJPRD001`, `STRT = KIT` |
+| Scope | Connection (no project binding) |
+| Authenticated as | `MATBRO25` |
+| Page | 1 |
+| Row count | 1 |
+| Result | One row with the declared structure fields |
+
+The Infor page marks `STRT` optional, but this tenant requires it. The
+declaration now requires `FACI`, `PRNO`, and `STRT` and the live Get returns the
+singular structure.
+
+The screenshots and these records contain only query metadata. Row values are
+not kept in the project, log, or this document.
+
 ## Live checklist
 
-The following cannot be completed until the tenant grants read access:
+The following remain to be completed:
 
-1. **CRS610** — query a known customer by number; confirm one row and no write
-   call.
-2. **CRS620** — confirm `CRS620MI/GetBasicData` in MRS002, then query a known
-   supplier.
-3. **MMS200** — query a known item, facility record, and warehouse record.
-4. **PDS001** — confirm `PDS001MI/Get` in MRS002, then query a known product
-   structure header.
-5. **List** — page through customers and items; confirm the next-page key does
-   not repeat or skip a row.
-6. **Denial** — query with a user who lacks the transaction; confirm the error
+1. **Denial** — query with a user who lacks the transaction; confirm the error
    names the program/transaction and does not leak row data.
-7. **Post-EVS100** — query one loaded record after the manual import and review
+2. **Post-EVS100** — query one loaded record after the manual import and review
    the result in EVS110/MNS320/CRS420.
-8. **Log/artifact scan** — confirm no key values or result rows appear in
-   `connection-diagnostics.log`, the project folder, or evidence.
+3. **Log/artifact scan — passed 2026-12-01.**
+   - `connection-diagnostics.log` contains one `.ionapi` load error and no
+     query keys or row values.
+   - The two most recent project folders (`m3-slice6-ui` and `AB_Agri`) contain
+     no lookup criteria or lookup results; evidence holds only workflow
+     artifacts.
+   - `lookup.rs` only reads the target template and has no write path; the
+     frontend does not persist lookup state.
+
+Re-run the scan after the denial and post-EVS100 checks.
 
 ## Installer
 
 Rebuilt and smoke-tested after the change:
 
 - Artifact: `src-tauri/target/release/bundle/nsis/M3 Migration Workbench_0.1.0_x64-setup.exe`
-- Size: 69,920,298 bytes (66.68 MiB)
-- SHA-256: `BFD3F92AAFE91B6530427A7BE0EC87994DC98CBDB2944412C39E681E170E757B`
+- Size: 69,919,695 bytes (66.68 MiB)
+- SHA-256: `7DC89F20E84E4B930025858823F610E4D71DD9097F1690190C277E7D4464AAC5`
 - `scripts/smoke-installed.ps1` passed: silent install, installed sidecar
   ping/read/apply/export, installed app window ready, silent uninstall.

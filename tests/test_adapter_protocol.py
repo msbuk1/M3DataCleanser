@@ -155,7 +155,8 @@ def test_apply_plan_reads_parquet_and_writes_cleaned_issues_and_trace(tmp_path: 
         assert result["steps"][0]["changed"] == 1
         assert result["steps"][1]["changed"] == 2
         assert result["trace_stages"][0]["label"] == "Raw"
-        assert len(result["trace_stages"]) == 3
+        assert [stage["label"] for stage in result["trace_stages"]] == ["Raw", "Trim item"]
+        assert len(result["trace_stages"]) == 2
         assert cleaned.is_file()
         assert issues.is_file()
         assert trace.is_file()

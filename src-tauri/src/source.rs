@@ -12,7 +12,7 @@ use uuid::Uuid;
 use crate::adapter::{self, WorkerState};
 use crate::model::{ColumnInfo, ReadTableResult};
 use crate::profile::{self, TableProfile};
-use crate::project::{display_path, ProjectSnapshot, ProjectState, SourceRef, TargetRun};
+use crate::project::{ProjectSnapshot, ProjectState, SourceRef, TargetRun, display_path};
 use crate::table_page;
 
 const CANONICAL_VERSION: u32 = 1;
@@ -105,8 +105,8 @@ fn modified_secs(metadata: &fs::Metadata) -> Option<u64> {
 }
 
 fn hash_file(path: &Path) -> Result<String, String> {
-    let mut file = File::open(path)
-        .map_err(|error| format!("Could not read the source file: {error}"))?;
+    let mut file =
+        File::open(path).map_err(|error| format!("Could not read the source file: {error}"))?;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0u8; 1024 * 1024];
     loop {
@@ -304,7 +304,10 @@ async fn load_or_build_profile(
     if let Ok(bytes) = fs::read(&cache_path) {
         if let Ok(profile) = serde_json::from_slice::<TableProfile>(&bytes) {
             if profile.profile_version == profile::PROFILE_VERSION
-                && source.row_count.map(|rows| rows == profile.rows).unwrap_or(true)
+                && source
+                    .row_count
+                    .map(|rows| rows == profile.rows)
+                    .unwrap_or(true)
             {
                 return Ok(profile);
             }
@@ -454,10 +457,11 @@ pub async fn source_page(
     let run = run_from_state(&project_state, &target_run_id)?;
     let source = linked_source(&run)?;
     let table_path = ready_table(&app, &workers, &source).await?;
-    let page =
-        tauri::async_runtime::spawn_blocking(move || table_page::read_page(&table_path, offset, limit))
-            .await
-            .map_err(|error| format!("Preview task failed: {error}"))??;
+    let page = tauri::async_runtime::spawn_blocking(move || {
+        table_page::read_page(&table_path, offset, limit)
+    })
+    .await
+    .map_err(|error| format!("Preview task failed: {error}"))??;
     Ok(SourcePage {
         target_run_id,
         offset,
@@ -522,10 +526,7 @@ pub async fn project_source_check(
         let project = guard.as_mut().ok_or("No project is open.")?;
         let mut changed = false;
         for status in &statuses {
-            let current = project
-                .target_run(&status.target_run_id)?
-                .status
-                .clone();
+            let current = project.target_run(&status.target_run_id)?.status.clone();
             if status.state == "ok" {
                 if current == "stale" {
                     changed |= project.set_run_status(&status.target_run_id, "in-progress")?;
@@ -588,8 +589,7 @@ mod tests {
     #[test]
     fn source_status_reports_ok_then_stale_then_missing() {
         let path = temp_file("source.csv", b"A\n1\n");
-        let (canonical, sha256, size_bytes, modified_at) =
-            fingerprint(&path).expect("fingerprint");
+        let (canonical, sha256, size_bytes, modified_at) = fingerprint(&path).expect("fingerprint");
         let source = SourceRef {
             path: display_path(&canonical),
             sha256,
@@ -613,5 +613,4 @@ mod tests {
         assert_eq!(check_source_status("run", &source).state, "missing");
         let _ = fs::remove_dir_all(path.parent().unwrap());
     }
-
 }

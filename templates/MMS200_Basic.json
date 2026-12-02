@@ -46,7 +46,7 @@
       "label": "Items from number",
       "kind": "Lst",
       "program": "MMS200MI",
-      "transaction": "LstItmBasic",
+      "transaction": "LstItmByItm",
       "context": [
         "CONO",
         "DIVI"

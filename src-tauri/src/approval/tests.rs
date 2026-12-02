@@ -98,6 +98,7 @@ fn summary(contract: &TargetContract, errors: u64, division: Option<String>) -> 
         plan_version: 0,
         mapping_version: 0,
         contract_hash: contract::contract_hash(contract),
+        conversions_hash: String::new(),
         company: Some("750".into()),
         division,
         customer_policy: None,
@@ -153,10 +154,7 @@ fn generation(input: &GateInput) -> GenerationRecord {
         metadata_fetched_at: summary.metadata_fetched_at,
         company: input.company.clone(),
         division: input.run.division.clone(),
-        validation_report_sha256: input
-            .validation_report_sha256
-            .clone()
-            .expect("report"),
+        validation_report_sha256: input.validation_report_sha256.clone().expect("report"),
         approval_eligible: true,
         blockers: Vec::new(),
     }
@@ -184,10 +182,7 @@ fn approval(input: &GateInput, generation: &GenerationRecord) -> ApprovalRecord 
         metadata_source: summary.metadata_source.clone(),
         metadata_snapshot_id: summary.metadata_snapshot_id.clone().expect("snapshot"),
         metadata_fetched_at: summary.metadata_fetched_at,
-        validation_report_sha256: input
-            .validation_report_sha256
-            .clone()
-            .expect("report"),
+        validation_report_sha256: input.validation_report_sha256.clone().expect("report"),
         validation_validated_at: summary.validated_at,
         validation_errors: summary.errors,
         validation_warnings: summary.warnings,
@@ -209,7 +204,9 @@ fn generated_name_uses_the_evs100_pattern_and_stays_short() {
 
 #[test]
 fn evidence_file_names_must_be_single_components() {
-    assert!(is_safe_file_name("M3MW-MMS200-Basic-MMS200MI.AddItmBasic.csv"));
+    assert!(is_safe_file_name(
+        "M3MW-MMS200-Basic-MMS200MI.AddItmBasic.csv"
+    ));
     assert!(!is_safe_file_name(""));
     assert!(!is_safe_file_name("..\\secret.csv"));
     assert!(!is_safe_file_name("folder/file.csv"));
@@ -263,7 +260,8 @@ fn evidence_bundle_copies_the_approved_file_and_validation_report() {
     fs::write(&source_csv, bytes).expect("csv");
     fs::write(validation_dir.join("summary.json"), b"{\"ok\":true}").expect("summary");
     fs::write(validation_dir.join("issues.parquet"), b"stub").expect("issues");
-    let upload_receipt = serde_json::json!({"outcome": "verified", "remote_file_name": "M3MW-test.csv"});
+    let upload_receipt =
+        serde_json::json!({"outcome": "verified", "remote_file_name": "M3MW-test.csv"});
     let cleanup_receipt = serde_json::json!({"outcome": "deleted"});
     fs::write(
         source_dir.join("upload.json"),
@@ -334,10 +332,11 @@ fn gate_refuses_approval_without_live_metadata() {
     let gate = evaluate_gate(&gate_input(false, 0, false));
     assert!(gate.can_generate);
     assert!(!gate.can_approve);
-    assert!(gate
-        .approval_blockers
-        .iter()
-        .any(|blocker| blocker.contains("Live MI metadata")));
+    assert!(
+        gate.approval_blockers
+            .iter()
+            .any(|blocker| blocker.contains("Live MI metadata"))
+    );
 }
 
 #[test]

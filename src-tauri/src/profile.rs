@@ -65,7 +65,8 @@ fn value_pattern(value: &str) -> String {
     for character in value.chars() {
         let class = if character.is_ascii_digit() {
             '9'
-        } else if character.is_ascii_uppercase() || (!character.is_ascii() && character.is_alphabetic())
+        } else if character.is_ascii_uppercase()
+            || (!character.is_ascii() && character.is_alphabetic())
         {
             'A'
         } else if character.is_ascii_lowercase() {
@@ -175,7 +176,11 @@ fn profile_column(name: String, series: &Series) -> Result<(ColumnProfile, Vec<F
         repeated_values,
         whitespace,
         case_collisions,
-        min_length: if min_length == u64::MAX { 0 } else { min_length },
+        min_length: if min_length == u64::MAX {
+            0
+        } else {
+            min_length
+        },
         max_length,
         patterns: top_patterns(pattern_counts),
         samples,
@@ -269,10 +274,16 @@ pub fn profile_frame(frame: &DataFrame, raw_rows: u64) -> Result<TableProfile, S
     let empty_columns = if rows == 0 {
         0
     } else {
-        columns.iter().filter(|column| column.missing == rows).count() as u64
+        columns
+            .iter()
+            .filter(|column| column.missing == rows)
+            .count() as u64
     };
     let total_missing: u64 = columns.iter().map(|column| column.missing).sum();
-    let columns_with_whitespace = columns.iter().filter(|column| column.whitespace > 0).count() as u64;
+    let columns_with_whitespace = columns
+        .iter()
+        .filter(|column| column.whitespace > 0)
+        .count() as u64;
     let columns_with_case_collisions = columns
         .iter()
         .filter(|column| column.case_collisions > 0)
@@ -281,7 +292,11 @@ pub fn profile_frame(frame: &DataFrame, raw_rows: u64) -> Result<TableProfile, S
         .iter()
         .filter(|column| column.repeated_values > 0)
         .count() as u64;
-    let max_length = columns.iter().map(|column| column.max_length).max().unwrap_or_default();
+    let max_length = columns
+        .iter()
+        .map(|column| column.max_length)
+        .max()
+        .unwrap_or_default();
     let empty_rows = raw_rows.saturating_sub(rows);
 
     if empty_rows > 0 {
@@ -377,7 +392,12 @@ mod tests {
         assert_eq!(column.duplicate_rows, 0);
         assert_eq!(table.empty_columns, 0);
         assert_eq!(table.total_missing, 2);
-        assert!(table.findings.iter().any(|finding| finding.kind == "mostly_missing"));
+        assert!(
+            table
+                .findings
+                .iter()
+                .any(|finding| finding.kind == "mostly_missing")
+        );
     }
 
     #[test]
@@ -392,9 +412,24 @@ mod tests {
         assert_eq!(column.max_length, 8);
         assert_eq!(table.columns_with_whitespace, 1);
         assert_eq!(table.columns_with_case_collisions, 1);
-        assert!(column.patterns.iter().any(|pattern| pattern.pattern == "_Aa_"));
-        assert!(table.findings.iter().any(|finding| finding.kind == "whitespace"));
-        assert!(table.findings.iter().any(|finding| finding.kind == "case_collision"));
+        assert!(
+            column
+                .patterns
+                .iter()
+                .any(|pattern| pattern.pattern == "_Aa_")
+        );
+        assert!(
+            table
+                .findings
+                .iter()
+                .any(|finding| finding.kind == "whitespace")
+        );
+        assert!(
+            table
+                .findings
+                .iter()
+                .any(|finding| finding.kind == "case_collision")
+        );
     }
 
     #[test]
@@ -405,7 +440,12 @@ mod tests {
         assert_eq!(column.repeated_values, 1);
         assert_eq!(column.duplicate_rows, 1);
         assert_eq!(table.columns_with_duplicates, 1);
-        assert!(table.findings.iter().any(|finding| finding.kind == "duplicate_values"));
+        assert!(
+            table
+                .findings
+                .iter()
+                .any(|finding| finding.kind == "duplicate_values")
+        );
     }
 
     #[test]
@@ -415,7 +455,12 @@ mod tests {
         assert_eq!(table.rows, 3);
         assert_eq!(table.raw_rows, 5);
         assert_eq!(table.empty_rows, 2);
-        assert!(table.findings.iter().any(|finding| finding.kind == "empty_rows"));
+        assert!(
+            table
+                .findings
+                .iter()
+                .any(|finding| finding.kind == "empty_rows")
+        );
     }
 
     #[test]
@@ -433,7 +478,12 @@ mod tests {
 
         assert_eq!(table.column_count, 2);
         assert_eq!(table.empty_columns, 1);
-        assert!(table.findings.iter().any(|finding| finding.kind == "empty_columns"));
+        assert!(
+            table
+                .findings
+                .iter()
+                .any(|finding| finding.kind == "empty_columns")
+        );
     }
 
     #[test]

@@ -268,7 +268,10 @@ impl Project {
         self.manifest.customer_identity.as_ref()
     }
 
-    pub fn set_customer_identity(&mut self, policy: Option<CustomerIdentityPolicy>) -> Result<(), String> {
+    pub fn set_customer_identity(
+        &mut self,
+        policy: Option<CustomerIdentityPolicy>,
+    ) -> Result<(), String> {
         self.manifest.customer_identity = policy;
         self.manifest.updated_at = now_secs();
         self.write_manifest()
@@ -700,7 +703,9 @@ mod tests {
         let folder = temp_folder();
         let mut project = Project::create(&folder, "Duplicate guard").expect("create project");
         project.add_target(&target()).expect("first target");
-        let error = project.add_target(&target()).expect_err("duplicate must fail");
+        let error = project
+            .add_target(&target())
+            .expect_err("duplicate must fail");
         assert!(error.contains("already in this project"));
         fs::remove_dir_all(folder).expect("clean temp project");
     }
@@ -737,11 +742,18 @@ mod tests {
             company: "001".into(),
             language: Some("GB".into()),
         };
-        assert!(project
-            .bind_tenant(first.clone(), false, "initial")
-            .expect("bind"));
+        assert!(
+            project
+                .bind_tenant(first.clone(), false, "initial")
+                .expect("bind")
+        );
         assert_eq!(project.company(), Some("001"));
-        assert_eq!(project.binding().and_then(|binding| binding.language.as_deref()), Some("GB"));
+        assert_eq!(
+            project
+                .binding()
+                .and_then(|binding| binding.language.as_deref()),
+            Some("GB")
+        );
         assert_eq!(project.manifest.binding_history.len(), 1);
 
         let error = project
@@ -762,9 +774,11 @@ mod tests {
             company: "002".into(),
             language: Some("US".into()),
         };
-        assert!(project
-            .bind_tenant(second.clone(), true, "pilot company")
-            .expect("rebind"));
+        assert!(
+            project
+                .bind_tenant(second.clone(), true, "pilot company")
+                .expect("rebind")
+        );
         assert_eq!(project.company(), Some("002"));
         assert_eq!(project.manifest.binding_history.len(), 2);
         assert_eq!(project.manifest.binding_history[1].action, "rebind");
@@ -772,7 +786,9 @@ mod tests {
 
         let reopened = Project::open(&folder).expect("reopen");
         assert_eq!(
-            reopened.binding().and_then(|binding| binding.language.as_deref()),
+            reopened
+                .binding()
+                .and_then(|binding| binding.language.as_deref()),
             Some("US")
         );
         assert_eq!(reopened.manifest.binding_history.len(), 2);
@@ -803,12 +819,16 @@ mod tests {
             .expect_err("company change must fail");
         assert!(error.contains("Rebind the project"));
 
-        assert!(!project
-            .set_context(&run_id, Some("001".into()), None)
-            .expect("same context"));
-        assert!(project
-            .set_context(&run_id, Some("001".into()), Some("002".into()))
-            .expect("division change"));
+        assert!(
+            !project
+                .set_context(&run_id, Some("001".into()), None)
+                .expect("same context")
+        );
+        assert!(
+            project
+                .set_context(&run_id, Some("001".into()), Some("002".into()))
+                .expect("division change")
+        );
         fs::remove_dir_all(folder).expect("clean temp project");
     }
 
@@ -833,8 +853,14 @@ mod tests {
         let mut value: serde_json::Value =
             serde_json::from_slice(&fs::read(&manifest_path).expect("read")).expect("json");
         value["schema_version"] = serde_json::json!(1);
-        value["tenant"].as_object_mut().expect("tenant").remove("language");
-        value.as_object_mut().expect("manifest").remove("binding_history");
+        value["tenant"]
+            .as_object_mut()
+            .expect("tenant")
+            .remove("language");
+        value
+            .as_object_mut()
+            .expect("manifest")
+            .remove("binding_history");
         fs::write(
             &manifest_path,
             serde_json::to_vec_pretty(&value).expect("serialize"),
@@ -846,7 +872,9 @@ mod tests {
         assert_eq!(opened.manifest.schema_version, SCHEMA_VERSION);
         assert_eq!(opened.company(), Some("001"));
         assert_eq!(
-            opened.binding().and_then(|binding| binding.language.as_deref()),
+            opened
+                .binding()
+                .and_then(|binding| binding.language.as_deref()),
             Some("GB")
         );
         fs::remove_dir_all(folder).expect("clean temp project");
@@ -864,7 +892,10 @@ mod tests {
             .expect("context");
 
         assert_eq!(project.company(), Some("001"));
-        assert_eq!(project.target_run(&run_id).unwrap().division.as_deref(), Some("002"));
+        assert_eq!(
+            project.target_run(&run_id).unwrap().division.as_deref(),
+            Some("002")
+        );
         fs::remove_dir_all(folder).expect("clean temp project");
     }
 
@@ -908,12 +939,16 @@ mod tests {
         let project = Project::create(&folder, "Path safety").expect("create project");
         let snapshot = project.snapshot();
         let canonical = fs::canonicalize(&folder).expect("canonical folder");
-        assert!(fs::canonicalize(&snapshot.manifest_path)
-            .expect("canonical manifest")
-            .starts_with(&canonical));
-        assert!(fs::canonicalize(&snapshot.evidence_dir)
-            .expect("canonical evidence")
-            .starts_with(&canonical));
+        assert!(
+            fs::canonicalize(&snapshot.manifest_path)
+                .expect("canonical manifest")
+                .starts_with(&canonical)
+        );
+        assert!(
+            fs::canonicalize(&snapshot.evidence_dir)
+                .expect("canonical evidence")
+                .starts_with(&canonical)
+        );
         fs::remove_dir_all(folder).expect("clean temp project");
     }
 }

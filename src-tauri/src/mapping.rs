@@ -29,6 +29,9 @@ pub struct Mapping {
     /// target field -> source column
     #[serde(default)]
     pub mappings: BTreeMap<String, String>,
+    /// target field -> fixed value applied to every row
+    #[serde(default)]
+    pub static_values: BTreeMap<String, String>,
 }
 
 fn default_schema() -> u32 {
@@ -43,6 +46,7 @@ impl Default for Mapping {
             updated_at: 0,
             notes: String::new(),
             mappings: BTreeMap::new(),
+            static_values: BTreeMap::new(),
         }
     }
 }
@@ -61,7 +65,10 @@ fn now_secs() -> u64 {
 }
 
 fn mapping_file(project: &Project, run_id: &str) -> PathBuf {
-    project.folder().join(MAPPING_DIR).join(format!("{run_id}.json"))
+    project
+        .folder()
+        .join(MAPPING_DIR)
+        .join(format!("{run_id}.json"))
 }
 
 pub(crate) fn remove_mapping(project: &Project, run_id: &str) -> Result<(), String> {
@@ -78,8 +85,7 @@ pub(crate) fn read_mapping(project: &Project, run_id: &str) -> Result<Mapping, S
     if !path.is_file() {
         return Ok(Mapping::default());
     }
-    let bytes = fs::read(&path)
-        .map_err(|error| format!("Could not read the mapping: {error}"))?;
+    let bytes = fs::read(&path).map_err(|error| format!("Could not read the mapping: {error}"))?;
     let mapping: Mapping = serde_json::from_slice(&bytes)
         .map_err(|error| format!("The mapping is invalid: {error}"))?;
     Ok(mapping)
@@ -100,8 +106,7 @@ fn write_mapping(project: &Project, run_id: &str, mapping: &Mapping) -> Result<(
     if path.exists() {
         let _ = fs::remove_file(&path);
     }
-    fs::rename(&temporary, &path)
-        .map_err(|error| format!("Could not finish the mapping: {error}"))
+    fs::rename(&temporary, &path).map_err(|error| format!("Could not finish the mapping: {error}"))
 }
 
 fn normalize(value: &str) -> String {
@@ -290,6 +295,7 @@ pub async fn mapping_suggest(
         updated_at: now_secs(),
         notes: "Suggested mapping".into(),
         mappings: suggest(&source_columns, &contract),
+        static_values: BTreeMap::new(),
     })
 }
 
@@ -319,9 +325,7 @@ pub async fn mapping_save(
         .into_iter()
         .map(|(field, source)| (field.trim().to_uppercase(), source.trim().to_uppercase()))
         .filter(|(field, source)| {
-            !field.is_empty()
-                && !source.is_empty()
-                && !matches!(field.as_str(), "CONO" | "DIVI")
+            !field.is_empty() && !source.is_empty() && !matches!(field.as_str(), "CONO" | "DIVI")
         })
         .collect();
     for (field, source) in &mapping.mappings {
@@ -330,6 +334,24 @@ pub async fn mapping_save(
         }
         if !source_set.contains(source) {
             return Err(format!("Source column not found: {source}"));
+        }
+    }
+    mapping.static_values = mapping
+        .static_values
+        .into_iter()
+        .map(|(field, value)| (field.trim().to_uppercase(), value.trim().to_owned()))
+        .filter(|(field, value)| {
+            !field.is_empty() && !value.is_empty() && !matches!(field.as_str(), "CONO" | "DIVI")
+        })
+        .collect();
+    for field in mapping.static_values.keys() {
+        if !contract.has_field(field) {
+            return Err(format!("Unknown target field: {field}"));
+        }
+        if mapping.mappings.contains_key(field) {
+            return Err(format!(
+                "Target field {field} cannot have both a source column and a static value."
+            ));
         }
     }
     let existing = {
@@ -346,6 +368,7 @@ pub async fn mapping_save(
         updated_at: now_secs(),
         notes: mapping.notes.trim().to_owned(),
         mappings: mapping.mappings,
+        static_values: mapping.static_values,
     };
     let project = {
         let mut guard = project_state
@@ -379,10 +402,12 @@ mod tests {
         fs::create_dir_all(&folder).expect("temp folder");
         let mut project = Project::create(&folder, "Mapping test").expect("project");
         project
-            .add_target(&targets::load_targets_from_dir(
-                &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../templates"),
+            .add_target(
+                &targets::load_targets_from_dir(
+                    &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../templates"),
+                )
+                .expect("targets")[0],
             )
-            .expect("targets")[0])
             .expect("target");
         (folder, project)
     }
@@ -390,7 +415,12 @@ mod tests {
     #[test]
     fn suggests_exact_aliases_and_ignores_unrelated_columns() {
         let suggestions = suggest(
-            &["ITNO".into(), "ITEM_DESCRIPTION".into(), "UOM".into(), "EMAIL".into()],
+            &[
+                "ITNO".into(),
+                "ITEM_DESCRIPTION".into(),
+                "UOM".into(),
+                "EMAIL".into(),
+            ],
             &contract("MMS200_Basic"),
         );
         assert_eq!(suggestions.get("ITNO").map(String::as_str), Some("ITNO"));
@@ -405,12 +435,22 @@ mod tests {
     #[test]
     fn suggests_customer_fields_by_entity() {
         let suggestions = suggest(
-            &["CUSTOMER_NAME".into(), "ADDRESS".into(), "POSTAL_CODE".into()],
+            &[
+                "CUSTOMER_NAME".into(),
+                "ADDRESS".into(),
+                "POSTAL_CODE".into(),
+            ],
             &contract("CRS610"),
         );
-        assert_eq!(suggestions.get("CUNM").map(String::as_str), Some("CUSTOMER_NAME"));
+        assert_eq!(
+            suggestions.get("CUNM").map(String::as_str),
+            Some("CUSTOMER_NAME")
+        );
         assert_eq!(suggestions.get("CUA1").map(String::as_str), Some("ADDRESS"));
-        assert_eq!(suggestions.get("PONO").map(String::as_str), Some("POSTAL_CODE"));
+        assert_eq!(
+            suggestions.get("PONO").map(String::as_str),
+            Some("POSTAL_CODE")
+        );
     }
 
     #[test]
@@ -420,11 +460,19 @@ mod tests {
         let mapping = Mapping {
             version: 1,
             mappings: BTreeMap::from([("ITNO".into(), "ITEM".into())]),
+            static_values: BTreeMap::from([("CSCD".into(), "GB".into())]),
             ..Mapping::default()
         };
         write_mapping(&project, &run_id, &mapping).expect("write");
         let loaded = read_mapping(&project, &run_id).expect("read");
-        assert_eq!(loaded.mappings.get("ITNO").map(String::as_str), Some("ITEM"));
+        assert_eq!(
+            loaded.mappings.get("ITNO").map(String::as_str),
+            Some("ITEM")
+        );
+        assert_eq!(
+            loaded.static_values.get("CSCD").map(String::as_str),
+            Some("GB")
+        );
         let canonical = fs::canonicalize(&folder).expect("canonical");
         assert!(mapping_file(&project, &run_id).starts_with(canonical));
         fs::remove_dir_all(folder).expect("clean");

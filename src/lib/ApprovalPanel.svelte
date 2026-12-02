@@ -690,14 +690,18 @@
     box-shadow: 0 24px 70px rgba(15, 23, 42, 0.22);
   }
   .page-shell {
-    display: block;
+    display: flex;
+    flex-direction: column;
     height: 100%;
+    min-height: 0;
     padding: 0;
   }
   .panel.page {
+    flex: 1;
+    min-height: 0;
     width: 100%;
     max-width: none;
-    height: 100%;
+    height: auto;
     max-height: none;
     border: 0;
     border-radius: 0;
@@ -718,7 +722,7 @@
   .eyebrow {
     margin: 0 0 4px;
     color: #2563eb;
-    font-size: 8px;
+    font-size: 12px;
     font-weight: 800;
     letter-spacing: 0.11em;
   }
@@ -730,7 +734,7 @@
   .sub {
     margin: 4px 0 0;
     color: #64748b;
-    font-size: 9px;
+    font-size: 12px;
   }
   .dot {
     margin: 0 5px;
@@ -745,7 +749,7 @@
   .badge {
     padding: 4px 8px;
     border-radius: 999px;
-    font-size: 8px;
+    font-size: 12px;
     font-weight: 800;
     text-transform: uppercase;
     white-space: nowrap;
@@ -787,10 +791,12 @@
     padding: 0 10px;
     color: #1d4ed8;
     background: #eff6ff;
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 750;
   }
   .body {
+    flex: 1;
+    min-height: 0;
     overflow-y: auto;
     padding: 14px 18px 18px;
   }
@@ -808,7 +814,7 @@
   h3 {
     margin: 0 0 8px;
     color: #0f172a;
-    font-size: 11px;
+    font-size: 12px;
   }
   .facts {
     display: grid;
@@ -824,7 +830,7 @@
   }
   dt {
     color: #64748b;
-    font-size: 7px;
+    font-size: 12px;
     font-weight: 800;
     letter-spacing: 0.05em;
     text-transform: uppercase;
@@ -832,7 +838,7 @@
   dd {
     margin: 2px 0 0;
     color: #0f172a;
-    font-size: 9px;
+    font-size: 12px;
     overflow-wrap: anywhere;
   }
   dd.bad {
@@ -841,23 +847,23 @@
   }
   .mono {
     font-family: "Cascadia Code", Consolas, monospace;
-    font-size: 8px;
+    font-size: 12px;
   }
   .muted {
     margin: 0;
     color: #64748b;
-    font-size: 9px;
+    font-size: 12px;
   }
   .ok-copy {
     margin: 0;
     color: #047857;
-    font-size: 9px;
+    font-size: 12px;
   }
   .blockers {
     margin: 8px 0 0;
     padding-left: 17px;
     color: #991b1b;
-    font-size: 9px;
+    font-size: 12px;
   }
   .blockers li + li {
     margin-top: 3px;
@@ -866,7 +872,7 @@
     margin: 9px 0 0;
     color: #94a3b8;
     font-family: "Cascadia Code", Consolas, monospace;
-    font-size: 7px;
+    font-size: 12px;
     overflow-wrap: anywhere;
   }
   .error,
@@ -874,7 +880,7 @@
     margin-bottom: 10px;
     padding: 8px 10px;
     border-radius: 8px;
-    font-size: 9px;
+    font-size: 12px;
   }
   .error {
     border: 1px solid #fecaca;
@@ -898,7 +904,7 @@
   }
   label span {
     color: #64748b;
-    font-size: 7px;
+    font-size: 12px;
     font-weight: 800;
     letter-spacing: 0.05em;
     text-transform: uppercase;
@@ -913,7 +919,7 @@
     color: #0f172a;
     background: #fff;
     font: inherit;
-    font-size: 9px;
+    font-size: 12px;
   }
   textarea {
     resize: vertical;
@@ -929,7 +935,7 @@
     border: 0;
     border-radius: 8px;
     padding: 8px 12px;
-    font-size: 9px;
+    font-size: 12px;
     font-weight: 800;
     cursor: pointer;
   }
@@ -951,7 +957,7 @@
   .hint {
     margin: 9px 0 0;
     color: #64748b;
-    font-size: 8px;
+    font-size: 12px;
     line-height: 1.5;
   }
   .transfer {
@@ -978,12 +984,12 @@
   .card h4 {
     margin: 0 0 7px;
     color: #0f172a;
-    font-size: 10px;
+    font-size: 12px;
   }
   .identity {
     margin: 8px 0 0;
     color: #64748b;
-    font-size: 8px;
+    font-size: 12px;
     line-height: 1.45;
   }
   .transfer-actions {
@@ -1001,7 +1007,7 @@
     margin: 10px 0 0;
     padding: 7px 10px;
     border-radius: 8px;
-    font-size: 9px;
+    font-size: 12px;
   }
   .remote-check.present {
     border: 1px solid #bbf7d0;
@@ -1019,7 +1025,7 @@
     border-left: 3px solid #94a3b8;
     border-radius: 6px;
     background: #f8fafc;
-    font-size: 9px;
+    font-size: 12px;
   }
   .receipt.verified,
   .receipt.deleted {
@@ -1041,7 +1047,7 @@
   }
   .receipt-head span {
     color: #64748b;
-    font-size: 8px;
+    font-size: 12px;
   }
   .receipt p {
     margin: 3px 0 0;
@@ -1063,7 +1069,7 @@
     align-items: center;
     gap: 6px;
     color: #334155;
-    font-size: 9px;
+    font-size: 12px;
   }
   .check input {
     width: auto;
@@ -1079,7 +1085,7 @@
     margin: 6px 0 0;
     padding-left: 18px;
     color: #334155;
-    font-size: 9px;
+    font-size: 12px;
     line-height: 1.55;
   }
   .cleanup {
@@ -1096,7 +1102,7 @@
     padding: 8px 12px;
     color: #fff;
     background: #b91c1c;
-    font-size: 9px;
+    font-size: 12px;
     font-weight: 800;
   }
   @media (max-width: 640px) {

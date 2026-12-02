@@ -105,9 +105,13 @@ pub struct PlanTracePage {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct TraceMeta {
+    #[serde(default)]
+    version: u32,
     column: String,
     stages: Vec<TraceStageMeta>,
 }
+
+const TRACE_VERSION: u32 = 2;
 
 fn now_secs() -> u64 {
     SystemTime::now()
@@ -126,7 +130,10 @@ fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 fn plan_file(project: &Project, run_id: &str) -> PathBuf {
-    project.folder().join(PLAN_DIR).join(format!("{run_id}.json"))
+    project
+        .folder()
+        .join(PLAN_DIR)
+        .join(format!("{run_id}.json"))
 }
 
 pub(crate) fn remove_plan(project: &Project, run_id: &str) -> Result<(), String> {
@@ -140,9 +147,9 @@ pub(crate) fn remove_plan(project: &Project, run_id: &str) -> Result<(), String>
 
 fn run_id_is_safe(run_id: &str) -> bool {
     !run_id.is_empty()
-        && run_id
-            .chars()
-            .all(|character| character.is_ascii_alphanumeric() || character == '-' || character == '_')
+        && run_id.chars().all(|character| {
+            character.is_ascii_alphanumeric() || character == '-' || character == '_'
+        })
 }
 
 pub(crate) fn read_plan(project: &Project, run_id: &str) -> Result<CleansingPlan, String> {
@@ -150,8 +157,8 @@ pub(crate) fn read_plan(project: &Project, run_id: &str) -> Result<CleansingPlan
     if !path.is_file() {
         return Ok(CleansingPlan::default());
     }
-    let bytes = fs::read(&path)
-        .map_err(|error| format!("Could not read the cleansing plan: {error}"))?;
+    let bytes =
+        fs::read(&path).map_err(|error| format!("Could not read the cleansing plan: {error}"))?;
     let plan: CleansingPlan = serde_json::from_slice(&bytes)
         .map_err(|error| format!("The cleansing plan is invalid: {error}"))?;
     validate(plan)
@@ -229,7 +236,7 @@ fn validate_step(mut step: PlanStep, index: usize) -> Result<PlanStep, String> {
     match step.op.as_str() {
         "trim" => {
             if let Some(mode) = param_string(&step.params, "mode")? {
-                if !matches!(mode.as_str(), "both" | "leading" | "trailing") {
+                if !matches!(mode.as_str(), "both" | "leading" | "trailing" | "none") {
                     return Err(format!("Step {} has an unknown trim mode.", index + 1));
                 }
             }
@@ -269,8 +276,8 @@ fn validate_step(mut step: PlanStep, index: usize) -> Result<PlanStep, String> {
             }
         }
         "fill_defaults" | "fill" => {
-            let value = param_string(&step.params, "fill_value")?
-                .or(param_string(&step.params, "value")?);
+            let value =
+                param_string(&step.params, "fill_value")?.or(param_string(&step.params, "value")?);
             if value.is_none() {
                 return Err(format!("Step {} needs a fill value.", index + 1));
             }
@@ -279,7 +286,10 @@ fn validate_step(mut step: PlanStep, index: usize) -> Result<PlanStep, String> {
             let length = param_u64(&step.params, "length")?
                 .ok_or_else(|| format!("Step {} needs a length.", index + 1))?;
             if length == 0 || length > 10_000 {
-                return Err(format!("Step {} length must be between 1 and 10000.", index + 1));
+                return Err(format!(
+                    "Step {} length must be between 1 and 10000.",
+                    index + 1
+                ));
             }
         }
         "pattern" => {
@@ -295,7 +305,10 @@ fn validate_step(mut step: PlanStep, index: usize) -> Result<PlanStep, String> {
             }
             if let Some(policy) = param_string(&step.params, "unmapped")? {
                 if !matches!(policy.as_str(), "keep" | "blank") {
-                    return Err(format!("Step {} has an unknown unmapped policy.", index + 1));
+                    return Err(format!(
+                        "Step {} has an unknown unmapped policy.",
+                        index + 1
+                    ));
                 }
             }
         }
@@ -307,12 +320,18 @@ fn validate_step(mut step: PlanStep, index: usize) -> Result<PlanStep, String> {
                     .map(|values| values.is_empty())
                     .unwrap_or(true)
                 {
-                    return Err(format!("Step {} needs a column or subset to deduplicate.", index + 1));
+                    return Err(format!(
+                        "Step {} needs a column or subset to deduplicate.",
+                        index + 1
+                    ));
                 }
             }
             if let Some(keep) = param_string(&step.params, "keep")? {
                 if !matches!(keep.as_str(), "first" | "last") {
-                    return Err(format!("Step {} has an unknown dedupe keep mode.", index + 1));
+                    return Err(format!(
+                        "Step {} has an unknown dedupe keep mode.",
+                        index + 1
+                    ));
                 }
             }
         }
@@ -337,7 +356,11 @@ pub(crate) fn validate(plan: CleansingPlan) -> Result<CleansingPlan, String> {
     for (index, step) in plan.steps.into_iter().enumerate() {
         let step = validate_step(step, index)?;
         if !seen.insert(step.id.clone()) {
-            return Err(format!("Step {} has a duplicate id: {}", index + 1, step.id));
+            return Err(format!(
+                "Step {} has a duplicate id: {}",
+                index + 1,
+                step.id
+            ));
         }
         steps.push(step);
     }
@@ -375,7 +398,11 @@ fn cache_dir(app: &AppHandle, fingerprint: &str) -> Result<PathBuf, String> {
         .join(fingerprint))
 }
 
-fn fingerprint(source: &str, plan: &CleansingPlan, tables: &[ConversionTable]) -> Result<String, String> {
+fn fingerprint(
+    source: &str,
+    plan: &CleansingPlan,
+    tables: &[ConversionTable],
+) -> Result<String, String> {
     let payload = serde_json::json!({
         "source": source,
         "plan": plan,
@@ -503,14 +530,7 @@ pub(crate) async fn ensure_cleaned(
         "tables": &tables,
         "issues_path": issues_path.to_string_lossy(),
     });
-    let result = adapter::apply_plan(
-        app,
-        workers,
-        &source_table,
-        &cleaned_path,
-        payload,
-    )
-    .await?;
+    let result = adapter::apply_plan(app, workers, &source_table, &cleaned_path, payload).await?;
     let mut result = result;
     result.table_path = cleaned_path.to_string_lossy().into_owned();
     result.trace_path = None;
@@ -555,9 +575,12 @@ pub async fn plan_apply(
                     if meta_path.is_file() && table_path.is_file() {
                         if let Ok(meta_bytes) = fs::read(&meta_path) {
                             if let Ok(meta) = serde_json::from_slice::<TraceMeta>(&meta_bytes) {
-                                cached.trace_path = Some(table_path.to_string_lossy().into_owned());
-                                cached.trace_stages = meta.stages;
-                                return Ok(cached);
+                                if meta.version == TRACE_VERSION {
+                                    cached.trace_path =
+                                        Some(table_path.to_string_lossy().into_owned());
+                                    cached.trace_stages = meta.stages;
+                                    return Ok(cached);
+                                }
                             }
                         }
                     }
@@ -589,14 +612,7 @@ pub async fn plan_apply(
         );
     }
 
-    let result = adapter::apply_plan(
-        &app,
-        &workers,
-        &source_table,
-        &cleaned_path,
-        payload,
-    )
-    .await?;
+    let result = adapter::apply_plan(&app, &workers, &source_table, &cleaned_path, payload).await?;
     let mut result = result;
     result.table_path = cleaned_path.to_string_lossy().into_owned();
     let mut cached = result.clone();
@@ -606,6 +622,7 @@ pub async fn plan_apply(
 
     if let (Some(column), Some(_)) = (&trace_column, &trace_table_path) {
         let meta = TraceMeta {
+            version: TRACE_VERSION,
             column: column.clone(),
             stages: result.trace_stages.clone(),
         };
@@ -711,6 +728,9 @@ pub async fn plan_trace_page(
         .map_err(|error| format!("Could not read the trace metadata: {error}"))?;
     let meta: TraceMeta = serde_json::from_slice(&meta_bytes)
         .map_err(|error| format!("The trace metadata is invalid: {error}"))?;
+    if meta.version != TRACE_VERSION {
+        return Err("Apply the plan with this column selected before viewing its trace.".into());
+    }
     let page = tauri::async_runtime::spawn_blocking(move || {
         table_page::read_page(&table_path, offset, limit)
     })
@@ -787,18 +807,26 @@ mod tests {
             ..CleansingPlan::default()
         })
         .expect("validate");
-        write_plan(&project, &run_id, &CleansingPlan {
-            version: 1,
-            updated_at: now_secs(),
-            steps: plan.steps,
-            ..CleansingPlan::default()
-        })
+        write_plan(
+            &project,
+            &run_id,
+            &CleansingPlan {
+                version: 1,
+                updated_at: now_secs(),
+                steps: plan.steps,
+                ..CleansingPlan::default()
+            },
+        )
         .expect("write");
 
         let loaded = read_plan(&project, &run_id).expect("read");
         assert_eq!(loaded.version, 1);
         assert_eq!(
-            loaded.steps.iter().map(|step| step.id.as_str()).collect::<Vec<_>>(),
+            loaded
+                .steps
+                .iter()
+                .map(|step| step.id.as_str())
+                .collect::<Vec<_>>(),
             vec!["s1", "s2", "s3"]
         );
         assert_eq!(loaded.steps[1].column.as_deref(), Some("ITNO"));
@@ -841,6 +869,29 @@ mod tests {
         .expect("missing column");
         assert!(error.contains("needs a column"));
         fs::remove_dir_all(folder).expect("clean");
+    }
+
+    #[test]
+    fn trim_accepts_no_edge_mode_and_rejects_unknown_mode() {
+        let accepted = validate(CleansingPlan {
+            steps: vec![PlanStep {
+                params: serde_json::json!({"mode": "none", "collapse_inner": true}),
+                ..step("s1", "trim", "DESC")
+            }],
+            ..CleansingPlan::default()
+        });
+        assert!(accepted.is_ok());
+
+        let error = validate(CleansingPlan {
+            steps: vec![PlanStep {
+                params: serde_json::json!({"mode": "middle"}),
+                ..step("s1", "trim", "DESC")
+            }],
+            ..CleansingPlan::default()
+        })
+        .err()
+        .expect("unknown mode");
+        assert!(error.contains("trim mode"));
     }
 
     #[test]

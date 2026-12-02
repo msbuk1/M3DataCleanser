@@ -11,8 +11,8 @@ use tauri::{AppHandle, State};
 use uuid::Uuid;
 
 use crate::adapter::{self, WorkerState};
-use crate::conversion::{self, ConversionTable};
 use crate::contract::{self, TargetContract};
+use crate::conversion::{self, ConversionTable};
 use crate::customer::{self, CustomerIdentityPolicy};
 use crate::mapping::{self, Mapping};
 use crate::plan;
@@ -67,6 +67,8 @@ pub struct ValidationSummary {
     pub plan_version: u32,
     pub mapping_version: u32,
     pub contract_hash: String,
+    #[serde(default)]
+    pub conversions_hash: String,
     pub company: Option<String>,
     pub division: Option<String>,
     pub customer_policy: Option<String>,
@@ -273,7 +275,9 @@ fn customer_values(
             })
         }
         "CUNO" => {
-            let mode = policy.map(|policy| policy.mode.as_str()).unwrap_or("explicit");
+            let mode = policy
+                .map(|policy| policy.mode.as_str())
+                .unwrap_or("explicit");
             match mode {
                 "direct" => Some(
                     customer
@@ -341,9 +345,7 @@ fn prepare_frame(
         let name = &field.name;
         let mut values = if name == "CONO" {
             match company {
-                Some(company) if !company.trim().is_empty() => {
-                    Some(vec![company.to_owned(); rows])
-                }
+                Some(company) if !company.trim().is_empty() => Some(vec![company.to_owned(); rows]),
                 _ => {
                     issues.push(issue(
                         "missing_context",
@@ -358,23 +360,31 @@ fn prepare_frame(
                 }
             }
         } else if name == "DIVI" {
-            match division {
-                Some(division) if !division.trim().is_empty() => {
-                    Some(vec![division.to_owned(); rows])
-                }
-                _ => {
-                    issues.push(issue(
-                        "missing_context",
-                        "error",
-                        None,
-                        "DIVI",
-                        None,
-                        "Set the division for offline validation.".into(),
-                        &contract.id,
-                    ));
-                    None
+            if matches!(contract.entity.as_str(), "Customer" | "CustomerAddress") {
+                // M3 customers and their addresses sit at company level; DIVI stays blank.
+                Some(vec![String::new(); rows])
+            } else {
+                match division {
+                    Some(division) if !division.trim().is_empty() => {
+                        Some(vec![division.to_owned(); rows])
+                    }
+                    _ if field.required => {
+                        issues.push(issue(
+                            "missing_context",
+                            "error",
+                            None,
+                            "DIVI",
+                            None,
+                            "Set the division for offline validation.".into(),
+                            &contract.id,
+                        ));
+                        None
+                    }
+                    _ => Some(vec![String::new(); rows]),
                 }
             }
+        } else if let Some(value) = mapping.static_values.get(name) {
+            Some(vec![value.clone(); rows])
         } else if matches!(name.as_str(), "YREF" | "ALCU" | "CUNO") {
             customer_values(
                 name,
@@ -395,7 +405,10 @@ fn prepare_frame(
 
         if let Some(values) = values.as_mut() {
             if values.len() != rows {
-                return Err(format!("Field {name} has {} values for {rows} rows.", values.len()));
+                return Err(format!(
+                    "Field {name} has {} values for {rows} rows.",
+                    values.len()
+                ));
             }
             if let Some(default) = contract.defaults.get(name) {
                 fill_defaults(values, default);
@@ -416,7 +429,7 @@ fn prepare_frame(
                 None,
                 "CUNO",
                 None,
-                "Map CUNO explicitly or choose a customer identity policy.".into(),
+                "Map CUNO, or set Customer identity to Direct legacy number to use the legacy column.".into(),
                 &contract.id,
             ));
         }
@@ -451,10 +464,46 @@ fn prepare_frame(
 
 fn alias_lookup(tables: &[ConversionTable], field: &str) -> Option<HashMap<String, String>> {
     let domain = conversion::domain_for_field(field)?;
-    tables
-        .iter()
-        .find(|table| table.domain.as_deref() == Some(domain))
-        .map(conversion::build_lookup)
+    let mut lookup = HashMap::new();
+    let mut found = false;
+    for table in tables.iter().filter(|table| {
+        table
+            .domain
+            .as_deref()
+            .map(conversion::canonical_domain)
+            .as_deref()
+            == Some(domain)
+    }) {
+        found = true;
+        lookup.extend(conversion::build_lookup(table));
+    }
+    found.then_some(lookup)
+}
+
+fn allowed_codes(
+    table: &contract::TargetCodeColumn,
+    tables: &[ConversionTable],
+) -> HashSet<String> {
+    let mut allowed: HashSet<String> = table.allowed.iter().cloned().collect();
+    let Some(domain) = conversion::domain_for_field(&table.field) else {
+        return allowed;
+    };
+    for conversion_table in tables.iter().filter(|table| {
+        table
+            .domain
+            .as_deref()
+            .map(conversion::canonical_domain)
+            .as_deref()
+            == Some(domain)
+    }) {
+        for mapping in &conversion_table.mappings {
+            let target = mapping.to.trim();
+            if !target.is_empty() {
+                allowed.insert(target.to_owned());
+            }
+        }
+    }
+    allowed
 }
 
 fn numeric_problem(value: &str, decimals: Option<u64>) -> Option<String> {
@@ -545,10 +594,7 @@ fn validate_frame(
                     ));
                 }
             }
-            if field.type_name == "date"
-                && !value.trim().is_empty()
-                && !is_yyyymmdd(value.trim())
-            {
+            if field.type_name == "date" && !value.trim().is_empty() && !is_yyyymmdd(value.trim()) {
                 issues.push(issue(
                     "bad_format",
                     "error",
@@ -591,9 +637,7 @@ fn validate_frame(
         if field.name == "MAIL" || field.name == "EMAIL" {
             for (index, value) in values.iter().enumerate() {
                 let trimmed = value.trim();
-                if trimmed.is_empty()
-                    || PLACEHOLDERS.contains(&trimmed.to_uppercase().as_str())
-                {
+                if trimmed.is_empty() || PLACEHOLDERS.contains(&trimmed.to_uppercase().as_str()) {
                     continue;
                 }
                 if !email_regex.is_match(trimmed) {
@@ -686,7 +730,11 @@ fn validate_frame(
                 .map(|(column, _)| columns[column][index].clone())
                 .collect::<Vec<_>>()
                 .join("\u{1f}");
-            if key_fields.iter().enumerate().any(|(column, _)| columns[column][index].is_empty()) {
+            if key_fields
+                .iter()
+                .enumerate()
+                .any(|(column, _)| columns[column][index].is_empty())
+            {
                 keys.push(String::new());
             } else {
                 *counts.entry(key.clone()).or_default() += 1;
@@ -714,7 +762,7 @@ fn validate_frame(
             continue;
         }
         let values = string_values(frame, &table.field)?;
-        let allowed: HashSet<&str> = table.allowed.iter().map(String::as_str).collect();
+        let allowed = allowed_codes(table, tables);
         let lookup = alias_lookup(tables, &table.field);
         for (index, value) in values.iter().enumerate() {
             if value.is_empty() || allowed.contains(value.as_str()) {
@@ -783,7 +831,10 @@ fn issues_frame(issues: &[ValidationIssue]) -> Result<DataFrame, String> {
     let columns = vec![
         Series::new(
             "kind".into(),
-            issues.iter().map(|issue| issue.kind.clone()).collect::<Vec<_>>(),
+            issues
+                .iter()
+                .map(|issue| issue.kind.clone())
+                .collect::<Vec<_>>(),
         )
         .into(),
         Series::new(
@@ -796,7 +847,10 @@ fn issues_frame(issues: &[ValidationIssue]) -> Result<DataFrame, String> {
         .into(),
         Series::new(
             "stage".into(),
-            issues.iter().map(|issue| issue.stage.clone()).collect::<Vec<_>>(),
+            issues
+                .iter()
+                .map(|issue| issue.stage.clone())
+                .collect::<Vec<_>>(),
         )
         .into(),
         Series::new(
@@ -806,7 +860,10 @@ fn issues_frame(issues: &[ValidationIssue]) -> Result<DataFrame, String> {
         .into(),
         Series::new(
             "field".into(),
-            issues.iter().map(|issue| issue.field.clone()).collect::<Vec<_>>(),
+            issues
+                .iter()
+                .map(|issue| issue.field.clone())
+                .collect::<Vec<_>>(),
         )
         .into(),
         Series::new(
@@ -827,12 +884,18 @@ fn issues_frame(issues: &[ValidationIssue]) -> Result<DataFrame, String> {
         .into(),
         Series::new(
             "message".into(),
-            issues.iter().map(|issue| issue.message.clone()).collect::<Vec<_>>(),
+            issues
+                .iter()
+                .map(|issue| issue.message.clone())
+                .collect::<Vec<_>>(),
         )
         .into(),
         Series::new(
             "target".into(),
-            issues.iter().map(|issue| issue.target.clone()).collect::<Vec<_>>(),
+            issues
+                .iter()
+                .map(|issue| issue.target.clone())
+                .collect::<Vec<_>>(),
         )
         .into(),
     ];
@@ -954,13 +1017,19 @@ fn stale(
     plan: &plan::CleansingPlan,
     mapping: &Mapping,
     contract: &TargetContract,
+    conversions_hash: &str,
     policy: Option<&CustomerIdentityPolicy>,
 ) -> bool {
-    let source_hash = run.source.as_ref().map(|source| source.sha256.as_str()).unwrap_or("");
+    let source_hash = run
+        .source
+        .as_ref()
+        .map(|source| source.sha256.as_str())
+        .unwrap_or("");
     summary.source_sha256 != source_hash
         || summary.plan_version != plan.version
         || summary.mapping_version != mapping.version
         || summary.contract_hash != contract::contract_hash(contract)
+        || summary.conversions_hash != conversions_hash
         || summary.metadata_snapshot_id != contract.metadata_snapshot_id
         || summary.metadata_fetched_at != contract.metadata_fetched_at
         || summary.company.as_deref() != company
@@ -983,13 +1052,10 @@ pub(crate) fn snapshot_for(
     let contract = contract::contract_for(app, project, run)?;
     let plan = plan::read_plan(project, &run.id)?;
     let mapping = mapping::read_mapping(project, &run.id)?;
+    let tables = conversion::workspace_tables(app, project)?;
+    let conversions_hash = conversion::tables_hash(&tables);
     let policy = if contract.entity == "Customer" {
-        Some(
-            project
-                .customer_identity()
-                .cloned()
-                .unwrap_or_default(),
-        )
+        Some(project.customer_identity().cloned().unwrap_or_default())
     } else {
         None
     };
@@ -1000,6 +1066,7 @@ pub(crate) fn snapshot_for(
         &plan,
         &mapping,
         &contract,
+        &conversions_hash,
         policy.as_ref(),
     );
     Ok(ValidationSnapshot {
@@ -1118,15 +1185,28 @@ pub async fn validation_apply(
         metadata_error: contract.metadata_error.clone(),
         rows: prepared.frame.height() as u64,
         mapped_fields: prepared.frame.width().saturating_sub(1) as u64,
-        required_fields: contract.fields.iter().filter(|field| field.required).count() as u64,
+        required_fields: contract
+            .fields
+            .iter()
+            .filter(|field| field.required)
+            .count() as u64,
         required_mapped: contract
             .fields
             .iter()
             .filter(|field| field.required && prepared.frame.column(&field.name).is_ok())
             .count() as u64,
-        errors: issues.iter().filter(|issue| issue.severity == "error").count() as u64,
-        warnings: issues.iter().filter(|issue| issue.severity == "warn").count() as u64,
-        notes: issues.iter().filter(|issue| issue.severity == "note").count() as u64,
+        errors: issues
+            .iter()
+            .filter(|issue| issue.severity == "error")
+            .count() as u64,
+        warnings: issues
+            .iter()
+            .filter(|issue| issue.severity == "warn")
+            .count() as u64,
+        notes: issues
+            .iter()
+            .filter(|issue| issue.severity == "note")
+            .count() as u64,
         total_issues: issues.len() as u64,
         blocking: issues.iter().any(|issue| issue.severity == "error"),
         recipe_changes: applied.steps.iter().map(|step| step.changed).sum(),
@@ -1140,6 +1220,7 @@ pub async fn validation_apply(
         plan_version: plan.version,
         mapping_version: mapping.version,
         contract_hash: contract::contract_hash(&contract),
+        conversions_hash: conversion::tables_hash(&tables),
         company: company.clone(),
         division: division.clone(),
         customer_policy: policy_text(customer.as_ref().and_then(|prep| prep.policy.as_ref())),
@@ -1168,7 +1249,11 @@ pub async fn validation_apply(
             .lock()
             .unwrap_or_else(|error| error.into_inner());
         let project = guard.as_mut().ok_or("No project is open.")?;
-        let status = if summary.blocking { "blocked" } else { "validated" };
+        let status = if summary.blocking {
+            "blocked"
+        } else {
+            "validated"
+        };
         project.set_run_status(&target_run_id, status)?;
         project.save()?;
         project.snapshot()
@@ -1227,9 +1312,8 @@ mod tests {
 
     fn frame(data: &[(&str, Vec<&str>)]) -> DataFrame {
         let rows = data.first().map(|(_, values)| values.len()).unwrap_or(0);
-        let mut columns: Vec<Column> = vec![
-            Series::new("src_row".into(), (0..rows as i64).collect::<Vec<_>>()).into(),
-        ];
+        let mut columns: Vec<Column> =
+            vec![Series::new("src_row".into(), (0..rows as i64).collect::<Vec<_>>()).into()];
         for (name, values) in data {
             columns.push(Series::new((*name).into(), values.clone()).into());
         }
@@ -1285,15 +1369,17 @@ mod tests {
                 .count(),
             2
         );
-        assert!(issues
-            .iter()
-            .any(|issue| issue.kind == "bad_code" && issue.field == "UNMS"));
-        assert!(issues
-            .iter()
-            .any(|issue| issue.kind == "bad_format" && issue.row == Some(3)));
-        assert!(!issues
-            .iter()
-            .any(|issue| issue.kind == "missing_column"));
+        assert!(
+            issues
+                .iter()
+                .any(|issue| issue.kind == "bad_code" && issue.field == "UNMS")
+        );
+        assert!(
+            issues
+                .iter()
+                .any(|issue| issue.kind == "bad_format" && issue.row == Some(3))
+        );
+        assert!(!issues.iter().any(|issue| issue.kind == "missing_column"));
     }
 
     #[test]
@@ -1314,10 +1400,16 @@ mod tests {
             .filter(|issue| issue.kind == "bad_format" && issue.field == "ITNO")
             .collect();
         assert_eq!(numeric.len(), 2);
-        assert!(numeric.iter().any(|issue| issue.message.contains("decimal")));
-        assert!(numeric
-            .iter()
-            .any(|issue| issue.message.contains("numeric")));
+        assert!(
+            numeric
+                .iter()
+                .any(|issue| issue.message.contains("decimal"))
+        );
+        assert!(
+            numeric
+                .iter()
+                .any(|issue| issue.message.contains("numeric"))
+        );
     }
 
     #[test]
@@ -1343,10 +1435,12 @@ mod tests {
             None,
         )
         .expect("prepare");
-        assert!(prepared
-            .issues
-            .iter()
-            .any(|issue| issue.kind == "missing_context" && issue.field == "CONO"));
+        assert!(
+            prepared
+                .issues
+                .iter()
+                .any(|issue| issue.kind == "missing_context" && issue.field == "CONO")
+        );
     }
 
     #[test]
@@ -1362,10 +1456,12 @@ mod tests {
             None,
         )
         .expect("prepare");
-        assert!(prepared
-            .issues
-            .iter()
-            .any(|issue| issue.kind == "missing_column" && issue.field == "ITNO"));
+        assert!(
+            prepared
+                .issues
+                .iter()
+                .any(|issue| issue.kind == "missing_column" && issue.field == "ITNO")
+        );
     }
 
     #[test]
@@ -1391,11 +1487,7 @@ mod tests {
         let prepared = prepare_frame(
             &cleaned,
             &contract,
-            &mapping(&[
-                ("CUTM", "CUTM"),
-                ("CUNM", "CUNM"),
-                ("CUA1", "CUA1"),
-            ]),
+            &mapping(&[("CUTM", "CUTM"), ("CUNM", "CUNM"), ("CUA1", "CUA1")]),
             Some("001"),
             Some("001"),
             Some(&customer),
@@ -1414,9 +1506,11 @@ mod tests {
             vec!["LEG1", "LEG2"]
         );
         let issues = validate_frame(&prepared.frame, &contract, &[]).expect("validate");
-        assert!(!issues
-            .iter()
-            .any(|issue| issue.kind == "missing_context" && issue.field == "CUNO"));
+        assert!(
+            !issues
+                .iter()
+                .any(|issue| issue.kind == "missing_context" && issue.field == "CUNO")
+        );
     }
 
     #[test]
@@ -1437,20 +1531,77 @@ mod tests {
         let prepared = prepare_frame(
             &cleaned,
             &contract,
-            &mapping(&[
-                ("CUTM", "CUTM"),
-                ("CUNM", "CUNM"),
-                ("CUA1", "CUA1"),
-            ]),
+            &mapping(&[("CUTM", "CUTM"), ("CUNM", "CUNM"), ("CUA1", "CUA1")]),
             Some("001"),
             Some("001"),
             Some(&customer),
         )
         .expect("prepare");
-        assert!(prepared
-            .issues
-            .iter()
-            .any(|issue| issue.kind == "missing_context" && issue.field == "CUNO"));
+        assert!(
+            prepared
+                .issues
+                .iter()
+                .any(|issue| issue.kind == "missing_context" && issue.field == "CUNO")
+        );
+    }
+
+    #[test]
+    fn static_values_fill_every_row() {
+        let contract = contract("CRS610");
+        let cleaned = frame(&[
+            ("CUNO", vec!["C1", "C2"]),
+            ("CUTM", vec!["T", "T"]),
+            ("CUNM", vec!["Name 1", "Name 2"]),
+            ("CUA1", vec!["Street 1", "Street 2"]),
+        ]);
+        let mut map = mapping(&[
+            ("CUNO", "CUNO"),
+            ("CUTM", "CUTM"),
+            ("CUNM", "CUNM"),
+            ("CUA1", "CUA1"),
+        ]);
+        map.static_values.insert("CSCD".into(), "GB".into());
+        map.static_values.insert("TOWN".into(), "London".into());
+        let prepared = prepare_frame(&cleaned, &contract, &map, Some("750"), Some("001"), None)
+            .expect("prepare");
+        assert_eq!(
+            string_values(&prepared.frame, "CSCD").expect("CSCD"),
+            vec!["GB", "GB"]
+        );
+        assert_eq!(
+            string_values(&prepared.frame, "TOWN").expect("TOWN"),
+            vec!["London", "London"]
+        );
+    }
+
+    #[test]
+    fn customer_division_is_blank_and_optional() {
+        let contract = contract("CRS610");
+        let cleaned = frame(&[
+            ("CUSTNO", vec!["LEG1", "LEG2"]),
+            ("CUTM", vec!["T", "T"]),
+            ("CUNM", vec!["Name 1", "Name 2"]),
+            ("CUA1", vec!["Street 1", "Street 2"]),
+        ]);
+        let prepared = prepare_frame(
+            &cleaned,
+            &contract,
+            &mapping(&[
+                ("CUNO", "CUSTNO"),
+                ("CUTM", "CUTM"),
+                ("CUNM", "CUNM"),
+                ("CUA1", "CUA1"),
+            ]),
+            Some("750"),
+            Some("001"),
+            None,
+        )
+        .expect("prepare");
+        assert_eq!(
+            string_values(&prepared.frame, "DIVI").expect("DIVI"),
+            vec!["", ""]
+        );
+        assert!(!prepared.issues.iter().any(|issue| issue.field == "DIVI"));
     }
 
     #[test]
@@ -1497,6 +1648,8 @@ mod tests {
             source_label: String::new(),
             target_length: Some(3),
             note: String::new(),
+            stco: None,
+            synced_at: None,
             mappings: vec![
                 crate::conversion::ConversionMapping {
                     from: "USA".into(),
@@ -1516,6 +1669,45 @@ mod tests {
             .find(|issue| issue.kind == "bad_code" && issue.field == "CSCD")
             .expect("bad code");
         assert_eq!(bad.message, "not in CSCD (USA means US)");
+    }
+
+    #[test]
+    fn project_conversion_targets_extend_allowed_codes() {
+        let contract = contract("CRS610");
+        let cleaned = frame(&[("CSCD", vec!["X1", "ALIAS"])]);
+        let table = ConversionTable {
+            id: "custom-m3-cscd".into(),
+            name: "M3 countries".into(),
+            domain: Some("country".into()),
+            scope: "project".into(),
+            source_kind: "m3".into(),
+            source_label: "CRS175MI/LstGeneralCode · STCO=CSCD".into(),
+            target_length: Some(3),
+            note: String::new(),
+            stco: Some("CSCD".into()),
+            synced_at: None,
+            mappings: vec![crate::conversion::ConversionMapping {
+                from: "ALIAS".into(),
+                to: "X1".into(),
+                note: String::new(),
+            }],
+        };
+        let with_table = validate_frame(&cleaned, &contract, &[table]).expect("validate");
+        let bad: Vec<&ValidationIssue> = with_table
+            .iter()
+            .filter(|issue| issue.kind == "bad_code" && issue.field == "CSCD")
+            .collect();
+        assert_eq!(bad.len(), 1);
+        assert_eq!(bad[0].before.as_deref(), Some("ALIAS"));
+
+        let without = validate_frame(&cleaned, &contract, &[]).expect("validate");
+        assert_eq!(
+            without
+                .iter()
+                .filter(|issue| issue.kind == "bad_code" && issue.field == "CSCD")
+                .count(),
+            2
+        );
     }
 
     #[test]
@@ -1584,13 +1776,10 @@ pub async fn validation_export(
         let target_contract = contract::contract_for(&app, project, &run)?;
         let mapping = mapping::read_mapping(project, &target_run_id)?;
         let plan = plan::read_plan(project, &target_run_id)?;
+        let tables = conversion::workspace_tables(&app, project)?;
+        let conversions_hash = conversion::tables_hash(&tables);
         let policy = if target_contract.entity == "Customer" {
-            Some(
-                project
-                    .customer_identity()
-                    .cloned()
-                    .unwrap_or_default(),
-            )
+            Some(project.customer_identity().cloned().unwrap_or_default())
         } else {
             None
         };
@@ -1601,6 +1790,7 @@ pub async fn validation_export(
             &plan,
             &mapping,
             &target_contract,
+            &conversions_hash,
             policy.as_ref(),
         ) {
             return Err("The validation result is stale. Validate again before exporting.".into());

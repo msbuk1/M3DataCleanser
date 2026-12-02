@@ -30,8 +30,13 @@ memory and the ephemeral WebView2 profile is removed when the window closes.
 
 Live verification succeeded on 2026-11-30 as `MATBRO25`, company `750`,
 division `AAA`, language `GB`. CRS610 and MMS200 returned live MI snapshots.
-MMS200 initially returned a 403 for run division `001`; use a division the
-signed-in user can access.
+`CRS610MI/LstByNumber` returned 50 customer rows for `CUNO=1`, and paging to
+page 2 works; the MMS200 Basic, Facility, and Warehouse Get reads returned the
+selected item records, and `MMS200MI/LstItmByItm` listed items and paged through
+Reference → M3 records. `PDS001MI/List` returned product structures, and
+`PDS001MI/Get` returned the singular structure once `STRT` was supplied with
+`FACI` and `PRNO`. MMS200 initially returned a 403 for run division `001`; use a
+division the signed-in user can access.
 
 A **backend-service** Authorized App is still useful for a dedicated integration
 identity and future unattended work. The app supports both backend-service grant
@@ -40,13 +45,15 @@ styles:
 - `client_credentials` when the `.ionapi` has `ci`/`cs`;
 - `password` with a service account when the `.ionapi` also has `saak`/`sask`.
 
-The remaining tenant request is read authorization and the exact read-transaction
-confirmations. The backend-service app is optional.
+The declared read transactions have now been exercised live. The remaining
+tenant items are the exact transaction/key documentation, the permission-denial
+case, and the separate file-API access for Slice 9. The backend-service app is
+optional.
 
-Slice 7 is now locally implemented: the target catalogue declares the reads
-listed below, the Reference surface runs only declared `Get`/`Lst` transactions,
-and results are paged and session-only. Live queries still need the tenant
-authorization described here.
+Slice 7 is locally implemented: the target catalogue declares the reads listed
+below, the Reference surface runs only declared `Get`/`Lst` transactions, and
+results are paged and session-only. `CRS610MI/LstByNumber` is live-verified; the
+other reads still need the tenant authorization described here.
 
 ---
 
@@ -247,13 +254,14 @@ stable. Requested access:
 | Connection / context check | `MNS150MI` | `GetUserData` | Read |
 | MI input metadata | `MRS001MI` | `LstAdtFieldInf` (`TRTP=I`) | Read |
 | Customer existence check | `CRS610MI` | `GetBasicData` | Read |
-| Customer list from number | `CRS610MI` | `LstByNumber` | Read |
-| Supplier existence check | `CRS620MI` | `GetBasicData` (confirm) | Read |
-| Item basic check | `MMS200MI` | `GetItmBasic` | Read |
-| Item list from number | `MMS200MI` | `LstItmBasic` | Read |
-| Item facility check | `MMS200MI` | `GetItmFac` | Read |
-| Item warehouse check | `MMS200MI` | `GetItmWhsBasic` | Read |
-| Product structure check | `PDS001MI` | `Get` (confirm) | Read |
+| Customer list from number | `CRS610MI` | `LstByNumber` | Read — verified 2026-11-30 |
+| Supplier existence check | `CRS620MI` | `GetBasicData` | Read — verified 2026-11-30 |
+| Item basic check | `MMS200MI` | `GetItmBasic` | Read — verified 2026-11-30 |
+| Item list from number | `MMS200MI` | `LstItmByItm` | Read — verified 2026-11-30 |
+| Item facility check | `MMS200MI` | `GetItmFac` | Read — verified 2026-11-30 |
+| Item warehouse check | `MMS200MI` | `GetItmWhsBasic` | Read — verified 2026-11-30 |
+| Product structure check | `PDS001MI` | `Get` (`FACI`+`PRNO`+`STRT`) | Read — verified 2026-11-30 |
+| Product structure list | `PDS001MI` | `List` | Read — verified 2026-11-30 |
 
 The workbench now declares exactly these reads in the target templates. It never
 calls `Add*`, `Upd*`, `Dlg*`, `Dlt*`, or any other write transaction. The two
@@ -266,7 +274,9 @@ tenant authorization.
 - Non-production **company**, **division**, and **language**.
 - Whether `MRS001MI/LstAdtFieldInf` varies by division or language in this tenant.
 - The exact CRS610MI / CRS620MI / MMS200MI / PDS001MI read transaction names and
-  their key fields.
+  their key fields. `MMS200MI/LstItmByItm` and `PDS001MI/List` are the list names;
+  `PDS001MI/Get` requires `FACI`, `PRNO`, and `STRT` in this tenant, even though
+  the Infor page marks `STRT` optional.
 - The `maxrecs` cap and whether paging uses `_start`/`_rows` or another cursor.
 - Which M3 user is recorded for API reads.
 - Whether the tenant's ION API issues `client_credentials` backend-service files
@@ -309,6 +319,7 @@ tenant authorization.
   resolution, and offline cache verification against the tenant.
 - **Slice 7:** target-scoped `Lst`/`Get` lookup with tenant-approved read
   transactions and paged, session-only results. The Reference surface is
-  implemented; live queries are waiting for the grants above.
+  implemented and every declared read is live-verified; the denial and
+  post-EVS100 checks remain.
 - **Slice 8/9:** the approval gate and upload path still land after these; the
   read access does not grant write access.

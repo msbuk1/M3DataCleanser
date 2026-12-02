@@ -6,7 +6,9 @@
   import type {
     CleansingPlan,
     ConversionCoverage,
+    ConversionMapping,
     ConversionTable,
+    M3CodePage,
     PlanApplyResult,
     PlanPage,
     PlanParams,
@@ -57,6 +59,28 @@
       description: "Remove edge spaces; optionally collapse inner runs.",
       defaultLabel: "Trim whitespace",
       defaults: { mode: "both", collapse_inner: true },
+    },
+    {
+      op: "trim",
+      name: "Collapse spaces",
+      group: "Clean",
+      description: "Turn repeated spaces or tabs into one space, without trimming the ends.",
+      defaultLabel: "Collapse spaces",
+      defaults: { mode: "none", collapse_inner: true },
+    },
+    {
+      op: "find_replace",
+      name: "Remove all spaces",
+      group: "Clean",
+      description: "Delete every space, tab, and line break in the value.",
+      defaultLabel: "Remove all spaces",
+      defaults: {
+        find: "\\s+",
+        replace: "",
+        regex: true,
+        whole_cell: false,
+        case_sensitive: true,
+      },
     },
     {
       op: "change_case",
@@ -175,9 +199,38 @@
   let coverage = $state<ConversionCoverage | null>(null);
   let selectedId = $state("");
   let selectedTableId = $state("");
+  let editingTable = $state<ConversionTable | null>(null);
+  let editBusy = $state(false);
+  let editError = $state("");
+  let syncOpen = $state(false);
+  let syncTargetId = $state<string | null>(null);
+  let syncCodeType = $state("TEPY");
+  let syncName = $state("");
+  let syncPage = $state<M3CodePage | null>(null);
+  let syncBusy = $state(false);
+  let syncError = $state("");
+
+  const STCO_INFO: Record<
+    string,
+    { label: string; domain: string; length: number | null; program: string }
+  > = {
+    CSCD: { label: "Country codes", domain: "country", length: 3, program: "CRS045" },
+    TEPY: { label: "Payment terms", domain: "payment", length: 3, program: "CRS075" },
+    CUCD: { label: "Currency codes", domain: "currency", length: 3, program: "CRS055" },
+    UNIT: { label: "Units of measure", domain: "uom", length: 3, program: "CRS050" },
+    MODL: { label: "Delivery methods", domain: "delivery_method", length: null, program: "CRS070" },
+    TEDL: { label: "Delivery terms", domain: "delivery_terms", length: null, program: "CRS065" },
+    PYME: { label: "Payment methods", domain: "payment_method", length: null, program: "CRS076" },
+    LNCD: { label: "System languages", domain: "language", length: 3, program: "CRS010" },
+    CUGP: { label: "Customer groups", domain: "customer_group", length: 3, program: "CRS090" },
+    ITGR: { label: "Item groups", domain: "item_group", length: 3, program: "CRS025" },
+    ITCL: { label: "Product groups", domain: "product_group", length: 3, program: "CRS035" },
+    ARCD: { label: "Reason codes", domain: "reason_code", length: null, program: "CRS105" },
+  };
   let traceColumn = $state("");
   let activeTab = $state<"trace" | "preview" | "tables">("trace");
-  let search = $state("");
+  let selectedActionName = $state("");
+  let newColumn = $state("");
   let busy = $state(false);
   let applying = $state(false);
   let error = $state("");
@@ -195,15 +248,7 @@
   );
   let stepsSummary = $derived(summary?.steps ?? []);
   let actionGroups = $derived(["Clean", "Convert", "Shape"] as const);
-  let filteredActions = $derived(
-    ACTIONS.filter((action) => {
-      const needle = search.trim().toLowerCase();
-      if (!needle) return true;
-      return `${action.name} ${action.description} ${action.group}`
-        .toLowerCase()
-        .includes(needle);
-    }),
-  );
+  let selectedAction = $derived(ACTIONS.find((action) => action.name === selectedActionName) ?? null);
   let traceStages = $derived(trace?.stages ?? summary?.trace_stages ?? []);
   let tracePages = $derived(
     trace ? Math.max(1, Math.ceil(trace.total_rows / PAGE_SIZE)) : 0,
@@ -215,6 +260,12 @@
     summary?.steps.reduce((total, step) => total + step.over_length_values.length, 0) ?? 0,
   );
   let sourceStale = $derived(sourceStatus !== null && sourceStatus.state !== "ok");
+
+  $effect(() => {
+    if (columnNames.length > 0 && !columnNames.includes(newColumn)) {
+      newColumn = columnNames[0];
+    }
+  });
 
   onMount(() => {
     void load();
@@ -338,12 +389,12 @@
     return columnNames[0];
   }
 
-  function addStep(action: ActionMeta) {
+  function addStep(action: ActionMeta, columnOverride: string | null = null) {
     if (sourceStale) {
       error = "Relink the source before adding a cleansing step.";
       return;
     }
-    const column = defaultColumn(action.op);
+    const column = columnOverride ?? defaultColumn(action.op);
     const defaults = { ...action.defaults };
     if (action.op === "lookup" || action.op === "map_codes") {
       const table = tableForColumn(column) ?? tables[0];
@@ -367,10 +418,28 @@
     localNotice = `${action.name} added.`;
   }
 
+  function addSelected() {
+    if (!selectedAction) return;
+    addStep(selectedAction, newColumn || null);
+    selectedActionName = "";
+  }
+
   function selectStep(step: PlanStep) {
     selectedId = step.id;
     const tableId = tableIdForStep(step);
     if (tableId) selectedTableId = tableId;
+    if (step.column && step.column !== traceColumn) {
+      traceColumn = step.column;
+      trace = null;
+      traceOffset = 0;
+      if (activeTab === "trace") {
+        if (summary && !dirty && !applying && !sourceStale) {
+          void changeTraceColumn(step.column);
+        } else {
+          void loadTrace(0, step.column);
+        }
+      }
+    }
   }
 
   function patchStep(id: string, mutate: (step: PlanStep) => void) {
@@ -474,9 +543,16 @@
         limit: PAGE_SIZE,
       });
       traceOffset = offset;
+      error = "";
       activeTab = "trace";
     } catch (reason) {
-      error = String(reason);
+      const message = String(reason);
+      if (message.includes("Apply the plan with this column selected")) {
+        trace = null;
+        traceOffset = 0;
+        return;
+      }
+      error = message;
     }
   }
 
@@ -609,6 +685,193 @@
     }
   }
 
+  function openTableEditor(table: ConversionTable) {
+    editError = "";
+    const isProject = table.scope === "project";
+    editingTable = {
+      ...table,
+      id: isProject ? table.id : "",
+      name: isProject ? table.name : `${table.name} (project)`,
+      scope: "project",
+      source_kind: "custom",
+      source_label: table.source_label,
+      note: isProject ? table.note : `Project copy of ${table.name}.`,
+      mappings: table.mappings.map((mapping) => ({ ...mapping })),
+    };
+  }
+
+  function setDraftMapping(index: number, key: keyof ConversionMapping, value: string) {
+    if (!editingTable) return;
+    editingTable.mappings[index][key] = value;
+  }
+
+  function addDraftMapping() {
+    editingTable?.mappings.push({ from: "", to: "", note: "" });
+  }
+
+  function removeDraftMapping(index: number) {
+    editingTable?.mappings.splice(index, 1);
+  }
+
+  async function saveTableDraft() {
+    if (!editingTable) return;
+    editBusy = true;
+    editError = "";
+    try {
+      const saved = await invoke<ConversionTable>("conversion_save", { table: editingTable });
+      await refreshTables();
+      selectedTableId = saved.id;
+      editingTable = null;
+      activeTab = "tables";
+      localNotice = `${saved.name} saved as a project table.`;
+      if (traceColumn) await loadCoverage(saved.id, traceColumn);
+    } catch (reason) {
+      editError = String(reason);
+    } finally {
+      editBusy = false;
+    }
+  }
+
+  function cancelTableEdit() {
+    editingTable = null;
+    editError = "";
+  }
+
+  function openM3Sync() {
+    syncTargetId = null;
+    syncOpen = true;
+    syncPage = null;
+    syncError = "";
+    syncCodeType = "TEPY";
+    syncName = "M3 payment terms";
+  }
+
+  function openM3Rebuild(table: ConversionTable) {
+    const derived = table.stco ?? (table.id.startsWith("custom-m3-") ? table.id.slice("custom-m3-".length) : "");
+    syncTargetId = table.id;
+    syncOpen = true;
+    syncPage = null;
+    syncError = "";
+    syncCodeType = derived.toUpperCase();
+    syncName = table.name;
+  }
+
+  function cancelM3Sync() {
+    syncOpen = false;
+    syncTargetId = null;
+    syncPage = null;
+    syncError = "";
+  }
+
+  function targetLengthForCodeType(code: string): number | null {
+    return STCO_INFO[code]?.length ?? null;
+  }
+
+  function tableScopeLabel(table: ConversionTable): string {
+    if (table.scope === "project") {
+      if (table.source_kind === "m3" || table.stco || table.id.startsWith("custom-m3-")) {
+        return "project · M3 snapshot";
+      }
+      if (table.source_kind === "custom") return "project · editable";
+      return "project";
+    }
+    if (table.scope === "shared") return "shared · bundled";
+    return `${table.scope} · ${table.source_kind}`;
+  }
+
+  function openTableMaintenance() {
+    activeTab = "tables";
+    const id = selectedStep?.params.table_id;
+    if (id && tables.some((table) => table.id === id)) {
+      selectedTableId = id;
+    }
+  }
+
+  function stcoLabel(code: string): string {
+    return STCO_INFO[code]?.label ?? `${code} codes`;
+  }
+
+  async function readM3Codes(more = false) {
+    const code = syncCodeType.trim().toUpperCase();
+    if (!code) {
+      syncError = "Enter a CSYTAB code type (STCO).";
+      return;
+    }
+    syncBusy = true;
+    syncError = "";
+    try {
+      const page = await invoke<M3CodePage>("conversion_m3_preview", {
+        codeType: code,
+        startAfter: more ? (syncPage?.next_start ?? null) : null,
+        pageSize: 500,
+      });
+      if (more && syncPage) {
+        const seen = new Set(syncPage.values.map((value) => value.key));
+        syncPage = {
+          ...page,
+          values: [
+            ...syncPage.values,
+            ...page.values.filter((value) => !seen.has(value.key)),
+          ],
+        };
+      } else {
+        syncPage = page;
+        syncName = `M3 ${stcoLabel(code).toLowerCase()}`;
+      }
+    } catch (reason) {
+      const message = String(reason);
+      syncError = message.includes("Record does not exist")
+        ? `No ${code} codes exist in company 750.`
+        : message;
+    } finally {
+      syncBusy = false;
+    }
+  }
+
+  async function saveM3Table() {
+    if (!syncPage || syncPage.values.length === 0) return;
+    syncBusy = true;
+    syncError = "";
+    const code = syncPage.code_type;
+    const info = STCO_INFO[code];
+    const existing = syncTargetId
+      ? (tables.find((candidate) => candidate.id === syncTargetId) ?? null)
+      : null;
+    const table: ConversionTable = {
+      id: existing?.id ?? `custom-m3-${code.toLowerCase()}`,
+      name: syncName.trim() || `M3 ${stcoLabel(code).toLowerCase()}`,
+      domain: info?.domain ?? existing?.domain ?? code.toLowerCase(),
+      scope: "project",
+      source_kind: "m3",
+      source_label: `CRS175MI/LstGeneralCode · STCO=${code}`,
+      target_length: info?.length ?? existing?.target_length ?? null,
+      note: `${existing ? "Rebuilt" : "Synced"} from CSYTAB ${code} (${stcoLabel(code)}) via CRS175MI/LstGeneralCode · maintained in ${
+        info?.program ?? "the M3 maintenance program"
+      } · ${syncPage.values.length} values${syncPage.has_more ? " (first 500)" : ""}`,
+      stco: code,
+      synced_at: Math.floor(Date.now() / 1000),
+      mappings: syncPage.values.map((value) => ({
+        from: value.key,
+        to: value.key,
+        note: value.name,
+      })),
+    };
+    try {
+      const saved = await invoke<ConversionTable>("conversion_save", { table });
+      await refreshTables();
+      selectedTableId = saved.id;
+      syncOpen = false;
+      syncTargetId = null;
+      syncPage = null;
+      localNotice = `${saved.name} ${existing ? "rebuilt" : "synced"} from M3.`;
+      if (traceColumn) await loadCoverage(saved.id, traceColumn);
+    } catch (reason) {
+      syncError = String(reason);
+    } finally {
+      syncBusy = false;
+    }
+  }
+
   function summaryFor(stepId: string) {
     return stepsSummary.find((step) => step.step_id === stepId);
   }
@@ -675,6 +938,7 @@
         </p>
       </div>
       <div class="head-actions">
+        <button class="secondary" onclick={openTableMaintenance}>Conversion tables</button>
         <button class="secondary" onclick={() => savePlan()} disabled={busy || applying || !dirty}>
           Save plan
         </button>
@@ -716,79 +980,50 @@
     {/if}
 
     <div class="body">
-      <aside class="palette">
-        <div class="pane-head"><h3>Add action</h3><span>{filteredActions.length}</span></div>
-        <input class="search" placeholder="Search actions…" bind:value={search} />
-        <div class="palette-scroll">
-          {#each actionGroups as group}
-            {@const items = filteredActions.filter((action) => action.group === group)}
-            {#if items.length > 0}
-              <p class="group">{group}</p>
-              {#each items as action}
-                <button class="action" onclick={() => addStep(action)} disabled={sourceStale || busy}>
-                  <span class="action-dot {action.group.toLowerCase()}"></span>
-                  <span class="action-copy">
-                    <strong>{action.name}</strong>
-                    <small>{action.description}</small>
-                  </span>
-                </button>
-              {/each}
-            {/if}
-          {/each}
-        </div>
-      </aside>
-
-      <main class="workspace">
-        <section class="pipeline">
-          <div class="pane-head">
-            <h3>Plan steps</h3>
-            <span>{plan.steps.length}</span>
-          </div>
-          <div class="pipeline-scroll">
-            {#if plan.steps.length === 0}
-              <div class="empty">
-                <strong>No cleansing steps yet.</strong>
-                <p>Add an action from the left. Raw values stay unchanged until you apply the plan.</p>
-              </div>
-            {:else}
-              {#each plan.steps as step, index}
-                <div class="step-row" class:active={step.id === selectedId} class:disabled={!step.enabled}>
-                  <button class="step-select" onclick={() => selectStep(step)}>
-                    <span class="step-index">{String(index + 1).padStart(2, "0")}</span>
-                    <span class="step-copy">
-                      <strong>{step.label}</strong>
-                      <small>{step.column ?? "table action"} · {statusLabel(step)}</small>
-                    </span>
-                    {#if summaryFor(step.id)}
-                      {@const result = summaryFor(step.id)!}
-                      <span class="step-counts">
-                        {#if result.changed}<span>{result.changed}✓</span>{/if}
-                        {#if result.removed}<span>{result.removed}−</span>{/if}
-                        {#if result.skipped}<span class="warn-count">{result.skipped}!</span>{/if}
-                      </span>
-                    {/if}
-                  </button>
-                  <div class="step-controls">
-                    <button class="icon" title={step.enabled ? "Disable" : "Enable"} onclick={() => toggleStep(step)}>
-                      {step.enabled ? "◉" : "○"}
-                    </button>
-                    <button class="icon" title="Move up" onclick={() => moveStep(step.id, -1)} disabled={index === 0}>↑</button>
-                    <button class="icon" title="Move down" onclick={() => moveStep(step.id, 1)} disabled={index === plan.steps.length - 1}>↓</button>
-                    <button class="icon danger" title="Remove" onclick={() => removeStep(step.id)}>×</button>
-                  </div>
-                </div>
-              {/each}
-            {/if}
-          </div>
-        </section>
-
         <section class="inspector">
           <div class="pane-head">
             <h3>Step inspector</h3>
             {#if selectedStep}<span>{opLabel(selectedStep.op)}</span>{/if}
           </div>
-          {#if selectedStep}
-            <div class="inspector-scroll">
+          <div class="inspector-scroll">
+            <div class="add-step-form">
+              <p class="form-title">Add a step</p>
+              <label class="field">
+                <span>Field</span>
+                <select bind:value={newColumn} disabled={sourceStale || busy}>
+                  {#each columnNames as column}<option value={column}>{column}</option>{/each}
+                </select>
+              </label>
+              <label class="field">
+                <span>Action</span>
+                <select
+                  aria-label="Action to add"
+                  bind:value={selectedActionName}
+                  disabled={sourceStale || busy}
+                >
+                  <option value="">Choose an action…</option>
+                  {#each actionGroups as group}
+                    <optgroup label={group}>
+                      {#each ACTIONS.filter((action) => action.group === group) as action}
+                        <option value={action.name}>{action.name}</option>
+                      {/each}
+                    </optgroup>
+                  {/each}
+                </select>
+              </label>
+              {#if selectedAction}<p class="action-help">{selectedAction.description}</p>{/if}
+              <button
+                class="primary add-button"
+                onclick={addSelected}
+                disabled={!selectedAction || sourceStale || busy}
+              >Add to plan</button>
+            </div>
+
+            {#if selectedStep}
+              <div class="edit-head">
+                <strong>Editing step {String(plan.steps.findIndex((step) => step.id === selectedStep!.id) + 1).padStart(2, "0")}</strong>
+                <span>{selectedStep.label}</span>
+              </div>
               <label class="field">
                 <span>Label</span>
                 <input
@@ -835,6 +1070,7 @@
                       <option value="both">Both ends</option>
                       <option value="leading">Leading</option>
                       <option value="trailing">Trailing</option>
+                      <option value="none">No edge trim</option>
                     </select>
                   </label>
                   <label class="check">
@@ -929,6 +1165,9 @@
                     {#each tables as table}<option value={table.id}>{table.name} · {table.scope}</option>{/each}
                   </select>
                 </label>
+                <div class="field-actions">
+                  <button class="ghost field-link" onclick={openTableMaintenance}>Manage conversion tables →</button>
+                </div>
                 {#if selectedStep.op === "lookup"}
                   <label class="field">
                     <span>Unmapped values</span>
@@ -1003,11 +1242,56 @@
               {#if selectedSummary?.message}
                 <p class="skipped-note">{selectedSummary.message}</p>
               {/if}
-            </div>
-          {:else}
-            <div class="empty compact"><strong>Select a step.</strong><p>Its parameters and last result appear here.</p></div>
-          {/if}
+            {:else}
+              <div class="empty compact"><strong>No step selected.</strong><p>Add a step above, or select one in the plan.</p></div>
+            {/if}
+          </div>
         </section>
+
+      <main class="workspace">
+        <section class="pipeline">
+          <div class="pane-head">
+            <h3>Plan steps <span>{plan.steps.length}</span></h3>
+          </div>
+          <div class="pipeline-scroll">
+            {#if plan.steps.length === 0}
+              <div class="empty">
+                <strong>No cleansing steps yet.</strong>
+                <p>Add a step from the inspector on the left. Raw values stay unchanged until you apply the plan.</p>
+              </div>
+            {:else}
+              {#each plan.steps as step, index}
+                <div class="step-row" class:active={step.id === selectedId} class:disabled={!step.enabled}>
+                  <button class="step-select" onclick={() => selectStep(step)}>
+                    <span class="step-index">{String(index + 1).padStart(2, "0")}</span>
+                    <span class="step-copy">
+                      <strong>{step.label}</strong>
+                      <small>{step.column ?? "table action"} · {statusLabel(step)}</small>
+                    </span>
+                    {#if summaryFor(step.id)}
+                      {@const result = summaryFor(step.id)!}
+                      <span class="step-counts">
+                        {#if result.changed}<span>{result.changed}✓</span>{/if}
+                        {#if result.removed}<span>{result.removed}−</span>{/if}
+                        {#if result.skipped}<span class="warn-count">{result.skipped}!</span>{/if}
+                      </span>
+                    {/if}
+                  </button>
+                  <div class="step-controls">
+                    <button class="icon" title={step.enabled ? "Disable" : "Enable"} onclick={() => toggleStep(step)}>
+                      {step.enabled ? "◉" : "○"}
+                    </button>
+                    <button class="icon" title="Move up" onclick={() => moveStep(step.id, -1)} disabled={index === 0}>↑</button>
+                    <button class="icon" title="Move down" onclick={() => moveStep(step.id, 1)} disabled={index === plan.steps.length - 1}>↓</button>
+                    <button class="icon danger" title="Remove" onclick={() => removeStep(step.id)}>×</button>
+                  </div>
+                </div>
+              {/each}
+            {/if}
+          </div>
+        </section>
+
+
       </main>
 
       <aside class="right">
@@ -1094,50 +1378,215 @@
               </div>
             {/if}
           {:else}
-            <div class="table-actions">
-              <span>{tables.length} tables</span>
-              <button class="secondary" onclick={importTable} disabled={busy}>Import CSV</button>
-            </div>
-            <div class="table-list">
-              {#each tables as table}
-                <button class="table-card" class:active={table.id === selectedTableId} onclick={() => selectTable(table)}>
-                  <span class="table-copy">
-                    <strong>{table.name}</strong>
-                    <small>{table.scope} · {table.source_kind} · {table.mappings.length} values</small>
-                  </span>
-                  {#if table.target_length}<span class="length">max {table.target_length}</span>{/if}
-                </button>
-              {/each}
-            </div>
-            {#if selectedTable}
-              <div class="table-detail">
-                <h3>{selectedTable.name}</h3>
-                <p class="table-source">{selectedTable.source_label}</p>
-                <p class="table-note">{selectedTable.note}</p>
-                {#if coverage && coverage.table_id === selectedTable.id}
-                  <div class="coverage">
-                    <div class="coverage-head"><strong>Source coverage · {coverage.column}</strong><span>{coverage.mapped_pct}%</span></div>
-                    <div class="bar"><span style={`width:${coverage.mapped_pct}%`}></span></div>
-                    <p>{coverage.mapped} mapped · {coverage.unmapped} unmapped</p>
-                    {#if coverage.over_length_values.length > 0}
-                      <p class="values blocking">Over length: {coverage.over_length_values.join(", ")}</p>
-                    {/if}
-                  </div>
-                {/if}
-                <div class="mapping-list">
-                  {#each selectedTable.mappings as mapping}
-                    <div class="mapping-row"><code>{mapping.from}</code><span>→</span><code>{mapping.to}</code></div>
-                  {/each}
+            {#if editingTable}
+              {@const draft = editingTable}
+              <div class="table-editor">
+                <div class="editor-head">
+                  <h3>{draft.id ? "Edit conversion table" : "New project table"}</h3>
+                  <span>Project-scoped</span>
                 </div>
+                <div class="editor-grid">
+                  <label class="field">
+                    <span>Name</span>
+                    <input value={draft.name} oninput={(event) => (draft.name = event.currentTarget.value)} />
+                  </label>
+                  <label class="field">
+                    <span>Domain</span>
+                    <input
+                      value={draft.domain ?? ""}
+                      placeholder="e.g. payment"
+                      oninput={(event) => (draft.domain = event.currentTarget.value || null)}
+                    />
+                  </label>
+                  <label class="field">
+                    <span>Target length</span>
+                    <input
+                      type="number"
+                      min="1"
+                      value={draft.target_length ?? ""}
+                      oninput={(event) => {
+                        const value = Number(event.currentTarget.value);
+                        draft.target_length = value > 0 ? value : null;
+                      }}
+                    />
+                  </label>
+                </div>
+                <label class="field">
+                  <span>Note</span>
+                  <input value={draft.note} oninput={(event) => (draft.note = event.currentTarget.value)} />
+                </label>
+
+                <div class="mapping-editor">
+                  <div class="mapping-editor-head">
+                    <span>From</span><span>To</span><span>Note</span><span></span>
+                  </div>
+                  <div class="mapping-editor-scroll">
+                    {#each draft.mappings as mapping, index}
+                      <div class="mapping-edit-row">
+                        <input
+                          value={mapping.from}
+                          placeholder="Source value"
+                          oninput={(event) => setDraftMapping(index, "from", event.currentTarget.value)}
+                        />
+                        <input
+                          value={mapping.to}
+                          placeholder="Target value"
+                          oninput={(event) => setDraftMapping(index, "to", event.currentTarget.value)}
+                        />
+                        <input
+                          value={mapping.note}
+                          placeholder="Optional"
+                          oninput={(event) => setDraftMapping(index, "note", event.currentTarget.value)}
+                        />
+                        <button class="icon danger" title="Remove row" onclick={() => removeDraftMapping(index)}>×</button>
+                      </div>
+                    {/each}
+                  </div>
+                </div>
+                <button class="secondary" onclick={addDraftMapping} disabled={editBusy}>Add mapping</button>
+                {#if editError}
+                  <div class="banner error"><strong>Table problem</strong><span>{editError}</span></div>
+                {/if}
                 <div class="table-detail-actions">
-                  {#if selectedStep && ["lookup", "map_codes"].includes(selectedStep.op)}
-                    <button class="primary" onclick={() => useTable(selectedTable!)}>Use in selected step</button>
-                  {/if}
-                  {#if selectedTable.scope === "project"}
-                    <button class="ghost danger" onclick={() => deleteTable(selectedTable!)} disabled={busy}>Remove table</button>
-                  {/if}
+                  <button class="primary" onclick={saveTableDraft} disabled={editBusy}>
+                    {editBusy ? "Saving…" : "Save table"}
+                  </button>
+                  <button class="ghost" onclick={cancelTableEdit} disabled={editBusy}>Cancel</button>
                 </div>
               </div>
+            {:else if syncOpen}
+              <div class="m3-sync">
+                <div class="editor-head">
+                  <h3>{syncTargetId ? "Rebuild from M3" : "Sync from M3"}</h3>
+                  <span>CSYTAB · CRS175MI/LstGeneralCode</span>
+                </div>
+                <div class="editor-grid">
+                  <label class="field">
+                    <span>Code type (STCO)</span>
+                    <input
+                      list="stco-options"
+                      value={syncCodeType}
+                      placeholder="TEPY"
+                      oninput={(event) => (syncCodeType = event.currentTarget.value.toUpperCase())}
+                    />
+                    <datalist id="stco-options">
+                      {#each Object.entries(STCO_INFO) as [code, info]}
+                        <option value={code}>{info.label} · {info.program}</option>
+                      {/each}
+                    </datalist>
+                  </label>
+                  <label class="field">
+                    <span>Table name</span>
+                    <input value={syncName} oninput={(event) => (syncName = event.currentTarget.value)} />
+                  </label>
+                  <div class="field">
+                    <span>Target length</span>
+                    <div class="readonly">{targetLengthForCodeType(syncCodeType.trim().toUpperCase()) ?? "—"}</div>
+                  </div>
+                </div>
+                <p class="table-source">
+                  {STCO_INFO[syncCodeType.trim().toUpperCase()]?.label ?? "Custom CSYTAB code type"}
+                  {#if STCO_INFO[syncCodeType.trim().toUpperCase()]?.program}
+                    · maintained in {STCO_INFO[syncCodeType.trim().toUpperCase()]?.program}
+                  {/if}
+                  {#if ["UNIT", "UNMS"].includes(syncCodeType.trim().toUpperCase())}
+                    · use UNIT as the CSYTAB key (UNMS is the target field)
+                  {/if}
+                </p>
+                <div class="table-detail-actions">
+                  <button class="secondary" onclick={() => readM3Codes(false)} disabled={syncBusy}>
+                    {syncBusy ? "Reading…" : "Read from M3"}
+                  </button>
+                  {#if syncPage}
+                    <span class="sync-count">
+                      {syncPage.values.length} values{syncPage.has_more ? " · first 500 shown" : ""}
+                    </span>
+                  {/if}
+                </div>
+                {#if syncError}
+                  <div class="banner error"><strong>M3 sync problem</strong><span>{syncError}</span></div>
+                {/if}
+                {#if syncPage}
+                  <div class="mapping-editor">
+                    <div class="mapping-editor-head sync-row"><span>Key (STKY)</span><span>Name (TX40)</span></div>
+                    <div class="mapping-editor-scroll">
+                      {#each syncPage.values as value}
+                        <div class="mapping-edit-row sync-row">
+                          <code>{value.key}</code>
+                          <span>{value.name || "—"}</span>
+                        </div>
+                      {/each}
+                    </div>
+                  </div>
+                  <div class="table-detail-actions">
+                    <button class="primary" onclick={saveM3Table} disabled={syncBusy || syncPage.values.length === 0}>
+                      {syncBusy ? "Saving…" : syncTargetId ? "Rebuild table" : "Create project table"}
+                    </button>
+                    <button class="ghost" onclick={cancelM3Sync} disabled={syncBusy}>Cancel</button>
+                  </div>
+                {:else}
+                  <button class="ghost" onclick={cancelM3Sync} disabled={syncBusy}>Cancel</button>
+                {/if}
+              </div>
+            {:else}
+              <div class="table-actions">
+                <span>{tables.length} conversion tables</span>
+                <button class="secondary" onclick={openM3Sync} disabled={busy}>Sync from M3</button>
+                <button class="secondary" onclick={importTable} disabled={busy}>Import CSV</button>
+              </div>
+              <p class="table-scope-note">
+                Shared tables are bundled with the app and read-only. Project tables are editable and live in this project.
+              </p>
+              <div class="table-list">
+                {#each tables as table}
+                  <button class="table-card" class:active={table.id === selectedTableId} onclick={() => selectTable(table)}>
+                    <span class="table-copy">
+                      <strong>{table.name}</strong>
+                      <small>{tableScopeLabel(table)} · {table.mappings.length} values</small>
+                    </span>
+                    {#if table.target_length}<span class="length">max {table.target_length}</span>{/if}
+                  </button>
+                {/each}
+              </div>
+              {#if selectedTable}
+                <div class="table-detail">
+                  <h3>{selectedTable.name}</h3>
+                  <p class="table-source">{selectedTable.source_label}</p>
+                  {#if selectedTable.synced_at}
+                    <p class="table-source">Last rebuilt {new Date(selectedTable.synced_at * 1000).toLocaleString()}</p>
+                  {/if}
+                  <p class="table-note">{selectedTable.note}</p>
+                  {#if coverage && coverage.table_id === selectedTable.id}
+                    <div class="coverage">
+                      <div class="coverage-head"><strong>Source coverage · {coverage.column}</strong><span>{coverage.mapped_pct}%</span></div>
+                      <div class="bar"><span style={`width:${coverage.mapped_pct}%`}></span></div>
+                      <p>{coverage.mapped} mapped · {coverage.unmapped} unmapped</p>
+                      {#if coverage.over_length_values.length > 0}
+                        <p class="values blocking">Over length: {coverage.over_length_values.join(", ")}</p>
+                      {/if}
+                    </div>
+                  {/if}
+                  <div class="mapping-list">
+                    {#each selectedTable.mappings as mapping}
+                      <div class="mapping-row"><code>{mapping.from}</code><span>→</span><code>{mapping.to}</code></div>
+                    {/each}
+                  </div>
+                  <div class="table-detail-actions">
+                    {#if selectedStep && ["lookup", "map_codes"].includes(selectedStep.op)}
+                      <button class="primary" onclick={() => useTable(selectedTable!)}>Use in selected step</button>
+                    {/if}
+                    {#if selectedTable.scope === "project"}
+                      <button class="secondary" onclick={() => openM3Rebuild(selectedTable!)} disabled={busy}>Rebuild from M3</button>
+                    {/if}
+                    <button class="secondary" onclick={() => openTableEditor(selectedTable!)} disabled={busy}>
+                      {selectedTable.scope === "project" ? "Edit table" : "Edit as project copy"}
+                    </button>
+                    {#if selectedTable.scope === "project"}
+                      <button class="ghost danger" onclick={() => deleteTable(selectedTable!)} disabled={busy}>Remove table</button>
+                    {/if}
+                  </div>
+                </div>
+              {/if}
             {/if}
           {/if}
         </div>
@@ -1176,14 +1625,18 @@
     box-shadow: 0 24px 70px rgba(15, 23, 42, 0.3);
   }
   .page-shell {
-    display: block;
+    display: flex;
+    flex-direction: column;
     height: 100%;
+    min-height: 0;
     padding: 0;
   }
   .panel.page {
+    flex: 1;
+    min-height: 0;
     width: 100%;
     max-width: none;
-    height: 100%;
+    height: auto;
     max-height: none;
     border: 0;
     border-radius: 0;
@@ -1205,7 +1658,7 @@
   .eyebrow {
     margin: 0 0 4px;
     color: #2563eb;
-    font-size: 8.5px;
+    font-size: 12px;
     font-weight: 850;
     letter-spacing: 0.13em;
     text-transform: uppercase;
@@ -1218,7 +1671,7 @@
   .sub {
     margin: 0;
     color: #64748b;
-    font-size: 9.5px;
+    font-size: 12px;
   }
   .dot {
     margin: 0 5px;
@@ -1230,7 +1683,7 @@
     border-radius: 999px;
     color: #92400e;
     background: #fef3c7;
-    font-size: 8px;
+    font-size: 12px;
     font-weight: 700;
   }
   .head-actions {
@@ -1248,7 +1701,7 @@
     justify-content: center;
     border-radius: 7px;
     padding: 7px 10px;
-    font-size: 9.5px;
+    font-size: 12px;
     font-weight: 650;
     line-height: 1;
     white-space: nowrap;
@@ -1302,7 +1755,7 @@
     padding: 0 10px;
     color: #1d4ed8;
     background: #eff6ff;
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 750;
   }
   button:disabled {
@@ -1333,7 +1786,7 @@
   }
   .summary-bar span {
     color: #94a3b8;
-    font-size: 7px;
+    font-size: 12px;
     letter-spacing: 0.04em;
     text-transform: uppercase;
   }
@@ -1345,7 +1798,7 @@
   .summary-note {
     margin-left: auto;
     color: #64748b;
-    font-size: 9px;
+    font-size: 12px;
   }
   .blocking-badge {
     margin-right: 6px;
@@ -1353,7 +1806,7 @@
     border-radius: 999px;
     color: #991b1b;
     background: #fee2e2;
-    font-size: 7.5px;
+    font-size: 12px;
     font-weight: 750;
   }
   .banner {
@@ -1363,7 +1816,7 @@
     margin: 8px 18px 0;
     padding: 8px 10px;
     border-radius: 7px;
-    font-size: 9.5px;
+    font-size: 12px;
   }
   .banner.warn {
     border: 1px solid #fde68a;
@@ -1377,110 +1830,73 @@
   }
   .body {
     display: grid;
-    grid-template-columns: 202px minmax(0, 1fr) 330px;
+    grid-template-columns: 25% 25% 50%;
     flex: 1;
     min-height: 0;
   }
-  .palette,
+  .inspector,
   .workspace,
   .right {
     min-width: 0;
     min-height: 0;
   }
-  .palette {
-    display: flex;
-    flex-direction: column;
-    border-right: 1px solid #e2e8f0;
-    background: #fbfdff;
-  }
   .pane-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
-    padding: 10px 12px 7px;
+    gap: 8px 12px;
+    padding: 10px 14px 8px;
   }
   .pane-head h3 {
     margin: 0;
-    font-size: 10px;
+    font-size: 12px;
     letter-spacing: 0.03em;
     text-transform: uppercase;
   }
-  .pane-head span {
+  .pane-head h3 span {
+    margin-left: 6px;
     color: #94a3b8;
-    font-size: 8px;
+    font-weight: 600;
   }
-  .search {
-    margin: 0 10px 6px;
-    padding: 6px 8px;
-    border: 1px solid #dce4ef;
-    border-radius: 6px;
-    font-size: 9px;
+  .add-step-form {
+    padding: 0 0 12px;
+    margin-bottom: 12px;
+    border-bottom: 1px solid #e2e8f0;
   }
-  .palette-scroll {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    overflow-x: hidden;
-    padding: 0 8px 10px;
-  }
-  .group {
-    margin: 8px 4px 4px;
-    color: #94a3b8;
-    font-size: 7.5px;
+  .form-title {
+    margin: 0 0 8px;
+    color: #2563eb;
+    font-size: 12px;
     font-weight: 800;
     letter-spacing: 0.08em;
     text-transform: uppercase;
   }
-  .action {
-    display: flex;
-    align-items: flex-start;
-    gap: 7px;
-    width: 100%;
-    margin-bottom: 3px;
-    padding: 6px 7px;
-    border: 1px solid transparent;
-    border-radius: 6px;
-    color: #334155;
-    background: transparent;
-    text-align: left;
+  .add-step-form .field {
+    margin-bottom: 8px;
   }
-  .action:hover:not(:disabled) {
-    border-color: #dbeafe;
-    background: #fff;
-  }
-  .action-dot {
-    width: 6px;
-    height: 6px;
-    margin-top: 4px;
-    border-radius: 50%;
-    background: #2563eb;
-  }
-  .action-dot.clean {
-    background: #0891b2;
-  }
-  .action-dot.convert {
-    background: #7c3aed;
-  }
-  .action-dot.shape {
-    background: #d97706;
-  }
-  .action-copy {
-    min-width: 0;
-    flex: 1;
-  }
-  .action-copy strong,
-  .action-copy small {
-    display: block;
-  }
-  .action-copy strong {
-    font-size: 9px;
-  }
-  .action-copy small {
-    margin-top: 1px;
-    color: #94a3b8;
-    font-size: 7.5px;
+  .action-help {
+    margin: 0 0 8px;
+    color: #64748b;
+    font-size: 12px;
     line-height: 1.35;
+  }
+  .add-button {
+    width: 100%;
+  }
+  .edit-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .edit-head strong {
+    font-size: 13px;
+  }
+  .edit-head span {
+    color: #64748b;
+    font-size: 12px;
   }
   .workspace {
     display: flex;
@@ -1492,7 +1908,6 @@
     flex-direction: column;
     flex: 1;
     min-height: 0;
-    border-bottom: 1px solid #e2e8f0;
   }
   .pipeline-scroll {
     flex: 1;
@@ -1532,7 +1947,7 @@
   .step-index {
     color: #94a3b8;
     font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-    font-size: 7.5px;
+    font-size: 12px;
   }
   .step-copy {
     min-width: 0;
@@ -1544,20 +1959,20 @@
   }
   .step-copy strong {
     overflow: hidden;
-    font-size: 9.5px;
+    font-size: 12px;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .step-copy small {
     margin-top: 1px;
     color: #94a3b8;
-    font-size: 8px;
+    font-size: 12px;
   }
   .step-counts {
     display: flex;
     gap: 3px;
     color: #047857;
-    font-size: 7.5px;
+    font-size: 12px;
   }
   .step-counts .warn-count {
     color: #b45309;
@@ -1576,7 +1991,7 @@
     border-radius: 4px;
     color: #94a3b8;
     background: transparent;
-    font-size: 10px;
+    font-size: 12px;
   }
   .icon:hover:not(:disabled) {
     color: #172033;
@@ -1589,26 +2004,26 @@
   .inspector {
     display: flex;
     flex-direction: column;
-    height: 245px;
-    flex: 0 0 245px;
-    min-height: 0;
+    border-right: 1px solid #e2e8f0;
+    background: #fbfdff;
   }
   .inspector-scroll {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
     overflow-x: hidden;
-    padding: 0 12px 10px;
+    padding: 10px 12px 14px;
   }
   .field {
     display: block;
+    min-width: 0;
     margin-bottom: 7px;
   }
   .field > span {
     display: block;
     margin-bottom: 3px;
     color: #64748b;
-    font-size: 7.5px;
+    font-size: 12px;
     font-weight: 750;
     letter-spacing: 0.04em;
     text-transform: uppercase;
@@ -1616,13 +2031,15 @@
   .field input,
   .field select,
   .field textarea {
+    box-sizing: border-box;
     width: 100%;
+    min-width: 0;
     padding: 5px 7px;
     border: 1px solid #dce4ef;
     border-radius: 5px;
     color: #172033;
     background: #fff;
-    font-size: 9px;
+    font-size: 12px;
     font-family: inherit;
   }
   .field textarea {
@@ -1630,8 +2047,8 @@
   }
   .field-pair {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 7px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
   }
   .readonly {
     padding: 5px 7px;
@@ -1639,7 +2056,7 @@
     border-radius: 5px;
     color: #64748b;
     background: #f8fafc;
-    font-size: 9px;
+    font-size: 12px;
   }
   .checks {
     display: flex;
@@ -1652,7 +2069,7 @@
     align-items: center;
     gap: 4px;
     color: #475569;
-    font-size: 8px;
+    font-size: 12px;
   }
   .check input {
     width: auto;
@@ -1672,11 +2089,11 @@
     display: block;
     margin-bottom: 4px;
     color: #172033;
-    font-size: 10px;
+    font-size: 12px;
   }
   .empty p {
     margin: 0;
-    font-size: 8.5px;
+    font-size: 12px;
     line-height: 1.45;
   }
   .coverage {
@@ -1691,7 +2108,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    font-size: 8.5px;
+    font-size: 12px;
   }
   .coverage-head span {
     color: #1d4ed8;
@@ -1700,7 +2117,7 @@
   .coverage p {
     margin: 4px 0 0;
     color: #64748b;
-    font-size: 7.5px;
+    font-size: 12px;
     line-height: 1.4;
   }
   .coverage .values {
@@ -1727,7 +2144,7 @@
   .skipped-note {
     margin: 4px 0;
     color: #b45309;
-    font-size: 8px;
+    font-size: 12px;
   }
   .right {
     display: flex;
@@ -1746,7 +2163,7 @@
     border-bottom: 2px solid transparent;
     color: #64748b;
     background: transparent;
-    font-size: 9px;
+    font-size: 12px;
     font-weight: 700;
   }
   .tabs button.active {
@@ -1765,7 +2182,7 @@
     border-radius: 4px;
     color: #92400e;
     background: #fffbeb;
-    font-size: 7.5px;
+    font-size: 12px;
   }
   .trace-controls,
   .table-actions,
@@ -1776,7 +2193,23 @@
     gap: 6px;
     margin-bottom: 6px;
     color: #64748b;
-    font-size: 8px;
+    font-size: 12px;
+  }
+  .table-scope-note {
+    margin: 0 0 6px;
+    color: #94a3b8;
+    font-size: 12px;
+    line-height: 1.35;
+  }
+  .field-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin: -2px 0 6px;
+  }
+  .field-link {
+    padding: 0;
+    color: #1d4ed8;
+    font-size: 12px;
   }
   .trace-controls select {
     min-width: 0;
@@ -1784,13 +2217,13 @@
     padding: 5px 6px;
     border: 1px solid #dce4ef;
     border-radius: 5px;
-    font-size: 8.5px;
+    font-size: 12px;
   }
   .trace-controls button,
   .table-actions button,
   .pager button {
     padding: 4px 7px;
-    font-size: 8px;
+    font-size: 12px;
   }
   .stage-strip {
     display: flex;
@@ -1805,7 +2238,7 @@
     border-radius: 5px;
     color: #475569;
     background: #f8fafc;
-    font-size: 7.5px;
+    font-size: 12px;
     white-space: nowrap;
   }
   .stage-strip span.final {
@@ -1816,7 +2249,7 @@
   .stage-strip small {
     display: block;
     color: #94a3b8;
-    font-size: 6.5px;
+    font-size: 12px;
   }
   .table-wrap {
     overflow: auto;
@@ -1827,7 +2260,7 @@
   table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 7.5px;
+    font-size: 12px;
   }
   th {
     position: sticky;
@@ -1837,7 +2270,7 @@
     border-bottom: 1px solid #e2e8f0;
     color: #475569;
     background: #f8fafc;
-    font-size: 6.5px;
+    font-size: 12px;
     font-weight: 800;
     text-align: left;
     text-transform: uppercase;
@@ -1870,7 +2303,7 @@
   .loading {
     padding: 20px;
     color: #64748b;
-    font-size: 9px;
+    font-size: 12px;
     text-align: center;
   }
   .table-list {
@@ -1904,18 +2337,18 @@
     display: block;
   }
   .table-copy strong {
-    font-size: 8.5px;
+    font-size: 12px;
   }
   .table-copy small {
     color: #94a3b8;
-    font-size: 7px;
+    font-size: 12px;
   }
   .length {
     padding: 2px 4px;
     border-radius: 4px;
     color: #92400e;
     background: #fef3c7;
-    font-size: 6.5px;
+    font-size: 12px;
     white-space: nowrap;
   }
   .table-detail {
@@ -1924,13 +2357,13 @@
   }
   .table-detail h3 {
     margin: 5px 0 2px;
-    font-size: 10px;
+    font-size: 12px;
   }
   .table-source,
   .table-note {
     margin: 0 0 5px;
     color: #94a3b8;
-    font-size: 7.5px;
+    font-size: 12px;
     line-height: 1.4;
   }
   .mapping-list {
@@ -1946,7 +2379,7 @@
     padding: 3px 6px;
     border-top: 1px solid #f1f5f9;
     color: #64748b;
-    font-size: 7.5px;
+    font-size: 12px;
   }
   .mapping-row:first-child {
     border-top: 0;
@@ -1962,12 +2395,90 @@
   }
   .table-detail-actions button {
     padding: 5px 7px;
-    font-size: 8px;
+    font-size: 12px;
+  }
+  .table-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .editor-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .editor-head h3 {
+    margin: 0;
+    font-size: 14px;
+  }
+  .editor-head span {
+    color: #94a3b8;
+    font-size: 12px;
+  }
+  .editor-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .table-editor .field {
+    margin-bottom: 0;
+  }
+  .mapping-editor {
+    border: 1px solid #eef2f7;
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  .mapping-editor-head,
+  .mapping-edit-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) 28px;
+    gap: 6px;
+    align-items: center;
+    padding: 4px 6px;
+  }
+  .mapping-editor-head {
+    color: #64748b;
+    background: #f8fafc;
+    font-size: 12px;
+    font-weight: 750;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .mapping-editor-scroll {
+    max-height: 260px;
+    overflow: auto;
+  }
+  .mapping-edit-row + .mapping-edit-row {
+    border-top: 1px solid #f1f5f9;
+  }
+  .mapping-edit-row input {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    padding: 4px 6px;
+    border: 1px solid #dce4ef;
+    border-radius: 5px;
+    font-size: 12px;
+  }
+  .m3-sync {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .sync-count {
+    color: #64748b;
+    font-size: 12px;
+  }
+  .mapping-editor-head.sync-row,
+  .mapping-edit-row.sync-row {
+    grid-template-columns: minmax(0, 180px) minmax(0, 1fr);
+  }
+  .sync-row code {
+    color: #172033;
+    font-size: 12px;
   }
   @media (max-width: 1000px) {
-    .body {
-      grid-template-columns: 180px minmax(0, 1fr) 300px;
-    }
     .summary-note {
       display: none;
     }
